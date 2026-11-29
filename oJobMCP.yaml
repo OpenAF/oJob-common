@@ -189,6 +189,8 @@ jobs:
         authapicachemax: authapicachemax
         audit          : audit
         modern         : modern
+        cachettl       : cachettl
+        cachescope     : cachescope
         skills         : skills
         workflows      : workflows
         taskStore      : taskStore
@@ -235,6 +237,10 @@ jobs:
       desc: (Boolean) If true (or env OJOB_MCP_AUDIT), logs every tool call (tool name, arguments, User-Agent and, when available, client IP) via OpenAF's log() function. The IP is best-effort, read from the X-Forwarded-For/X-Real-IP request headers, since OpenAF's HTTP server does not expose the raw socket address -- it is only populated when a reverse proxy sets one of those headers. Default false (no auditing).
     - name: modern
       desc: (Boolean) If true (or env OJOB_MCP_MODERN), also serves the 2026-07-28 stateless/per-request MCP protocol era (server/discover, per-request protocol version negotiation, resultType/ttlMs/cacheScope on results) side-by-side with the legacy initialize-handshake era, for any request that declares a modern protocol version. Default is false, so previous (legacy-only) behavior is unchanged unless explicitly opted in.
+    - name: cachettl
+      desc: (Number) Caching hint ttlMs, in milliseconds, advertised on modern-era server/discover, list and resources/read results (default 0, immediately stale; or env OJOB_MCP_CACHE_TTL). Negative or invalid values become 0.
+    - name: cachescope
+      desc: (String) Caching hint cacheScope advertised with cachettl -- "private" (default, reusable only within the same authorization context) or "public" (no user-specific data; shareable by any cache); or env OJOB_MCP_CACHE_SCOPE. Any other value becomes "private".
     - name: skills
       desc: (Array) Agent Skill directories, inline skills, custom providers or S3 sources. Requires modern MCP.
     - name: workflows
@@ -264,6 +270,8 @@ jobs:
       authapicachemax: default(__)
       audit          : default(__)
       modern         : default(__)
+      cachettl       : default(__)
+      cachescope     : isString.default(__)
       skills         : isArray.default(__)
       workflows      : isMap.default(__)
       taskStore      : isString.default(__)
@@ -331,6 +339,10 @@ jobs:
     // Opt-in support for the 2026-07-28 stateless/per-request MCP protocol era, side-by-side with the legacy
     // initialize-handshake era above (which stays the default and is left fully unchanged when modern is false).
     args.modern = toBoolean(_$(args.modern).default(getEnv("OJOB_MCP_MODERN") || "false"))
+
+    // Set the caching hints advertised on modern-era discover, list and resources/read results
+    ow.loadServer()
+    var _cacheHints = ow.server.mcp.normalizeCacheHints(_$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0), _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
 
     var _skillCatalog
     if (isDef(args.skills) && args.skills.length > 0) {
@@ -775,11 +787,11 @@ jobs:
               },
               "prompts/list": params => ({})
           }
-          if (args.modern) _rpcFns["server/discover"] = params => ow.server.mcp.discoverResult(isDef(_workflows) ? _workflows.describe(args.description) : args.description)
+          if (args.modern) _rpcFns["server/discover"] = params => ow.server.mcp.discoverResult(isDef(_workflows) ? _workflows.describe(args.description) : args.description, _cacheHints)
           if (isDef(_skillCatalog)) Object.assign(_rpcFns, _skillCatalog.methods)
 
           // Process the JSON-RPC request
-          var _rpcRes = ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal })
+          var _rpcRes = ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal, ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope, tools: () => Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f)) })
           
           // Parse request to check if it's a notification
           var body = (isDef(req.files) && isDef(req.files.postData)) ? req.files.postData : __
@@ -950,10 +962,10 @@ jobs:
             },
             "prompts/list": params => ({})
         }
-        if (args.modern) _rpcFns["server/discover"] = params => ow.server.mcp.discoverResult(isDef(_workflows) ? _workflows.describe(args.description) : args.description)
+        if (args.modern) _rpcFns["server/discover"] = params => ow.server.mcp.discoverResult(isDef(_workflows) ? _workflows.describe(args.description) : args.description, _cacheHints)
         if (isDef(_skillCatalog)) Object.assign(_rpcFns, _skillCatalog.methods)
 
-        return ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal })
+        return ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal, ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope, tools: () => Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f)) })
       }
     }
 
@@ -1014,6 +1026,8 @@ jobs:
         fns        : fns
         audit      : audit
         modern     : modern
+        cachettl   : cachettl
+        cachescope : cachescope
         skills     : skills
         workflows  : workflows
         taskStore  : taskStore
@@ -1034,6 +1048,10 @@ jobs:
       desc: (Boolean) If true (or env OJOB_MCP_AUDIT), logs every tool call (tool name and arguments) via OpenAF's log() function. Default false (no auditing).
     - name: modern
       desc: (Boolean) If true (or env OJOB_MCP_MODERN), also serves the 2026-07-28 stateless/per-request MCP protocol era side-by-side with the legacy initialize-handshake era. Default is false, so previous (legacy-only) behavior is unchanged unless explicitly opted in.
+    - name: cachettl
+      desc: (Number) Caching hint ttlMs, in milliseconds, advertised on modern-era server/discover, list and resources/read results (default 0, immediately stale; or env OJOB_MCP_CACHE_TTL). Negative or invalid values become 0.
+    - name: cachescope
+      desc: (String) Caching hint cacheScope advertised with cachettl -- "private" (default, reusable only within the same authorization context) or "public" (no user-specific data; shareable by any cache); or env OJOB_MCP_CACHE_SCOPE. Any other value becomes "private".
     - name: skills
       desc: (Array) Agent Skill directories, inline skills, custom providers or S3 sources. Requires modern MCP.
     - name: workflows
@@ -1050,6 +1068,8 @@ jobs:
       fns        : isMap.default({})
       audit      : default(__)
       modern     : default(__)
+      cachettl   : default(__)
+      cachescope : isString.default(__)
       skills     : isArray.default(__)
       workflows  : isMap.default(__)
       taskStore  : isString.default(__)
@@ -1109,6 +1129,10 @@ jobs:
     // Opt-in support for the 2026-07-28 stateless/per-request MCP protocol era, side-by-side with the legacy
     // initialize-handshake era above (which stays the default and is left fully unchanged when modern is false).
     args.modern = toBoolean(_$(args.modern).default(getEnv("OJOB_MCP_MODERN") || "false"))
+
+    // Set the caching hints advertised on modern-era discover, list and resources/read results
+    ow.loadServer()
+    var _cacheHints = ow.server.mcp.normalizeCacheHints(_$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0), _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
 
     var _skillCatalog
     if (isDef(args.skills) && args.skills.length > 0) {
@@ -1344,7 +1368,7 @@ jobs:
         (type, msg) => {
           if (args.debug) io.writeLineNDJSON(args.debug, { type: type, msg: msg })
         },
-        { modern: args.modern, skillCatalog: _skillCatalog, workflows: _workflows, workflowOwner: "local" })
+        { modern: args.modern, skillCatalog: _skillCatalog, workflows: _workflows, workflowOwner: "local", ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope })
     } finally {
       if (isDef(_workflows)) _workflows.close()
       if (isDef(_skillCatalog) && isFunction(_skillCatalog.close)) _skillCatalog.close()
