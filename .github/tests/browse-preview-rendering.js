@@ -20,7 +20,7 @@ const server = {
   replyStream: (stream, type, status, headers) => type && type.startsWith("image/") ?
     { base64: String(java.util.Base64.getEncoder().encodeToString(stream.readAllBytes())), type, headers } :
     { data: String(af.fromInputStream2String(stream)), type, status: 200, headers },
-  reply: (data, mime, status) => ({ data: String(data), status: status })
+  reply: (data, mime, status, headers) => ({ data: String(data), status, headers })
 }
 var checks = 0
 function check(value, label) {
@@ -80,8 +80,16 @@ try {
   const api = job(browse, "HTTP Browse API")
   run(api, { port:port, uri:"/api", browseUri:"/markdown" })
   const servePreview = () => route(api)({uri:"/api", params:{action:"preview", path:"sample.md"}, method:"GET"}, server, port, "/api")
-  check(servePreview().data.includes("Preview truncated"), "Explicit Markdown preview respects the byte limit")
+  const apiFallback = servePreview()
+  check(apiFallback.status === 303 && apiFallback.headers.Location === "?action=preview&path=sample.md&raw=true&view=raw",
+    "Oversized API preview redirects to the raw file through the same endpoint")
+  const apiRawParams = {action:"preview", path:"sample.md", raw:"true", view:"raw"}
+  const apiRaw = route(api)({uri:"/api", params:apiRawParams, method:"GET"}, server, port, "/api")
+  check(apiRaw.data === markdown && apiRaw.headers["X-Content-Type-Options"] === "nosniff", "API fallback streams complete raw Markdown")
   const markdownOptions = global.__GBHTTPD[String(port) + "/markdown"]
+  markdownOptions.noRaw = true
+  check(servePreview().data.includes("Preview truncated"), "Raw-disabled API preview retains bounded content")
+  delete markdownOptions.noRaw
   markdownOptions.preview = {formats:{}}
   check(serveMarkdown("sample.md").data.includes("'quoted text'"), "Browse renders Markdown with an empty preview format map")
   markdownOptions.preview = {}
@@ -107,17 +115,28 @@ try {
   check(serveAction("", {q:".json"}).data.includes('href="nested/a%20%23.JSON?action=preview"'), "Full search uses the same links")
   check(serveAction("nested/a #.JSON", {action:"preview"}).data.includes('data-json-render'), "Preview opens the viewer")
   check(serveAction("nested/a #.JSON", {action:"preview", view:"json-data"}).data === '{"value":1}', "Viewer fetches original JSON")
+  actions.preview.maxBytes = 32
   check(serveAction("nested/a #.JSON", {action:"preview", view:"source"}).data.includes('action=preview&amp;view=json'),
     "Source keeps the preview action when linking back to the viewer")
+  actions.preview.maxBytes = 8
   check(serveAction("sample.md", {action:"inline"}).data === markdown, "Inline bypasses Markdown rendering")
   check(serveAction("sample.md").data.includes("Preview heading") && serveAction("sample.md").data !== markdown,
     "The plain object URL keeps Markdown rendering")
-  check(serveAction("sample.md", {action:"preview"}).data.includes("Preview truncated"), "Explicit preview uses the preview limit")
+  const fallback = serveAction("sample.md", {action:"preview"})
+  check(fallback.status === 303 && fallback.headers.Location === "?action=preview&raw=true&view=raw",
+    "Explicit preview redirects when the file exceeds the preview limit")
+  const jsonFallback = serveAction("nested/a #.JSON", {action:"preview", view:"source"})
+  check(jsonFallback.status === 303 && jsonFallback.headers.Location === fallback.headers.Location,
+    "Oversized JSON source redirects on the original encoded file path")
+  const rawJSON = serveAction("nested/a #.JSON", {action:"preview", raw:"true", view:"raw"})
+  check(rawJSON.data === '{"value":1}' && rawJSON.type.startsWith("application/json") &&
+    !rawJSON.headers["Content-Disposition"], "Raw JSON fallback streams the full JSON with its browser MIME type")
   check(serveAction("sample.json", {action:"inline"}).data.includes('data-json-render'), "Inline requires a matching rule")
   const download = serveAction("report.json", {raw:"true"})
   check(download.data === '{"value":2}' && download.headers["Content-Disposition"].startsWith("attachment;"), "Download streams an attachment")
   check(serveAction("../report.json", {action:"preview"}).status === 403, "Preview preserves path validation")
   actions.noRaw = true
+  check(serveAction("sample.md", {action:"preview"}).data.includes("Preview truncated"), "Raw-disabled preview retains bounded content")
   check(serveAction("").data.includes('<a href="report.json">report.json</a>') && !serveAction("").data.includes("?raw=true"),
     "Disabling raw overrides the download rule and hides download arrows")
   check(serveAction("report.json", {raw:"true"}).data.includes("data-json-render"), "Disabling raw also applies to direct requests")

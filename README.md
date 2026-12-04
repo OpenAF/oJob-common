@@ -1410,8 +1410,9 @@ the defaults; an empty map disables formatted previews. Extension keys omit the
 dot, exact filename keys start with `name:`, and values select `markdown`, `json`,
 `asciidoc`, `text`, or a code language. `maxBytes` defaults to 4 MiB and accepts
 an explicit limit from 1 through 16777216 bytes.
-Truncated content is escaped text. These controls apply to the built-in generic
-filesystem HTML previews; API object responses and raw streams remain complete.
+Oversized generic Browse previews open the complete raw file when raw access is
+enabled. With `noRaw: true`, oversized previews show truncated, escaped text.
+API object responses and raw streams remain complete.
 With `options.browse: true`, opening a `.md` file in the generic browser renders
 the complete Markdown document. The Browse API's `action=preview` still uses
 the configured preview formats and byte limit.
@@ -1421,9 +1422,11 @@ expandable entries. Use **+ / −** for a single branch or the double chevron fo
 entries on the current page. The chevron sits beside the marker for an open
 branch and in the outermost table’s corner. Use **« / »** to page through branches
 with more than 200 entries. Large JSON starts collapsed and the expandable
-view requires updated OpenAF browser assets. For files above 16 MiB or invalid
-JSON, use **View source** for a bounded preview or **Download raw** for the entire file.
-Custom provider callbacks remain responsible for their own preview handling.
+view requires updated OpenAF browser assets. Above 16 MiB, the viewer opens the
+raw file when raw access is enabled. The browser displays the original JSON
+when the provider serves it inline. For invalid JSON, use **View source** or
+**Download raw**. Custom provider callbacks remain responsible for their own
+preview handling and raw responses.
 
 With web serving enabled, use `options.web.fileActions` to choose what happens
 when a file name is clicked in a generic Browse listing or search result:

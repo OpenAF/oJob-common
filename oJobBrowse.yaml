@@ -660,6 +660,14 @@ code:
       return "?" + query.join("&amp;")
     }
 
+    exports.rawPreviewURL = function(request) {
+      var params = request.params || {}
+      var query = Object.keys(params).filter(key => key != "NanoHttpd.QUERY_STRING" && key != "raw" && key != "view" && isString(params[key]))
+        .map(key => encodeURIComponent(key) + "=" + encodeURIComponent(params[key]))
+      query.push("raw=true", "view=raw")
+      return "?" + query.join("&")
+    }
+
     // Stream untrusted HTML as its own document with an opaque origin.
     exports.htmlPreview = stream => ({
       stream: stream,
@@ -766,8 +774,15 @@ code:
               status.hidden = true
             }
           } catch (error) {
-            status.textContent = error === tooLarge || error.message === "Could not load JSON." ?
-              error.message : "Could not display this JSON. Use View source."
+            if (error === tooLarge && download) {
+              var fallback = new URL(download.href)
+              fallback.searchParams.set("view", "raw")
+              showSlowDownload("This JSON exceeds the 16 MiB interactive preview limit. Opening the raw file.")
+              location.replace(fallback.href)
+            } else {
+              status.textContent = error === tooLarge || error.message === "Could not load JSON." ?
+                error.message : "Could not display this JSON. Use View source."
+            }
           } finally {
             if (slowTimer) clearTimeout(slowTimer)
           }
@@ -1481,6 +1496,13 @@ jobs:
             return { stream: stream, streamType: ow.server.httpd.getMimeType(puri),
               streamHeaders: { "Content-Disposition": "attachment; filename*=UTF-8''" + fileLink(puri.substring(puri.lastIndexOf("/") + 1)) } }
           }
+          // Automatic navigation to raw content must not execute active file formats.
+          if (!options._api && request.params.view == "raw") {
+            return { stream: stream, streamType: ow.server.httpd.getMimeType(puri), streamHeaders: {
+              "Content-Security-Policy": "sandbox; default-src 'none'",
+              "X-Content-Type-Options": "nosniff"
+            } }
+          }
           return { stream: stream }
         }
 
@@ -2101,6 +2123,9 @@ jobs:
         const relDir = aDepth => (aDepth <= 0 ? "./" : "../".repeat(aDepth))
 
         const support = require("ojob-browse-contract.js")
+        if (obj.truncated === true && options.noRaw !== true && request.params.raw != "true") {
+          return ow.server.httpd.replyRedirect(server, support.rawPreviewURL(request), { "Cache-Control": "private, no-store" })
+        }
         const previewServer = global.__ojobHttpPreviewDocument(server, support.previewBackArrow)
         if (isDef(obj.stream) && obj.streamHeaders) {
           return server.replyStream(obj.stream, obj.streamType || "application/octet-stream", 200, obj.streamHeaders)

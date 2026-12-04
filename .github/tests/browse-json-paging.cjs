@@ -30,20 +30,22 @@ function element() {
   }
 }
 
-async function preview(script, json) {
+async function preview(script, json, { raw = false, href = 'http://localhost/data.json' } = {}) {
   const status = element()
   const map = {
     ...element(),
     classList: { add() {}, toggle() {} }
   }
   const elements = { '[data-json-source]': {}, '[data-json-render]': {}, '[role=status]': status, '.browse-json-map': map }
+  if (raw) elements['a[download]'] = { cloneNode() { return { href: this.href } } }
   const viewer = { dataset: { path: '/data.json' }, querySelector: key => elements[key] }
   const body = { classList: { contains: () => false } }
   const clock = { elapsed: 0 }
-  let result, mountOptions
+  let result, mountOptions, fallbackURL
   const context = vm.createContext({
     document: { getElementById: () => viewer, createElement: element, body },
-    location: { href: 'http://localhost/data.json' },
+    location: { href, replace(url) { fallbackURL = url } },
+    setTimeout() {}, clearTimeout() {},
     URL, TextDecoder, performance: { now: () => clock.elapsed },
     fetch() {
       clock.elapsed = 5000
@@ -58,7 +60,7 @@ async function preview(script, json) {
     'nJSMap.mount = function(target, value, options) {' +
     'recordOptions(options); return originalRender.mount(target, value, options) };', context)
   await vm.runInContext(script, context)
-  return { map, status, mountOptions, display: () => result }
+  return { map, status, mountOptions, fallbackURL, display: () => result }
 }
 
 async function check(file) {
@@ -169,6 +171,16 @@ async function check(file) {
   assert.equal(nested.mountOptions.collapseAll, false)
   assert.match(nested.map.children.at(-1).innerHTML, /data-json-open="0">\+<\/button>/)
   assert.equal(nested.status.hidden, true)
+  if (file === 'oJobBrowse.yaml') {
+    const oversized = { value: 'x'.repeat(16 * 1024 * 1024) }
+    const href = 'http://localhost/api?action=preview&path=nested%2Fa%20%23.json&view=json'
+    const fallback = await preview(script, oversized, { raw: true, href })
+    assert.equal(fallback.fallbackURL, 'http://localhost/api?action=preview&path=nested%2Fa+%23.json&raw=true&view=raw')
+    assert.equal(fallback.mountOptions, undefined)
+    const blocked = await preview(script, oversized, { href })
+    assert.equal(blocked.fallbackURL, undefined)
+    assert.match(blocked.status.textContent, /16 MiB interactive preview limit/)
+  }
   console.log('PASS JSON paging: ' + file)
 }
 
