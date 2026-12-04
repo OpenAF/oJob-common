@@ -37,7 +37,7 @@ name: oJob-common
 main: ''
 mainJob: ''
 license: Apache 2.0
-version: '20261128'
+version: '20261203'
 dependencies:
   openaf: '>=20251115'
 files:
@@ -71,9 +71,9 @@ files:
 - oJobs.yaml
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: e2f6d00569bbb1cee15081d8650f5bfc25d4188b
+  README.md: 726891be9d5df8e5beefa300260f0550aca41e6d
   oJobBasics.yaml: cbabe5043fcddbac9bf78770331cecb2c6ea7e55
-  oJobBrowse.yaml: ea2b1d5c1a2bda1db608837ecd01baba7087af9c
+  oJobBrowse.yaml: c7f6b1ab3c1ac12acf78b040d16fe1ea9731fd63
   oJobCh.yaml: 405c0dd5d8fe4fa8ceb06e691af1e9f23791687e
   oJobDebug.yaml: bfb5debec954e3b524ae4ce103d6ea8e780448e9
   oJobDirector.yaml: ec87282023bd8ed30170d330e17ddf6fbb1e3618
