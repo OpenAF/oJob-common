@@ -37,13 +37,27 @@ name: oJob-common
 main: ''
 mainJob: ''
 license: Apache 2.0
-version: '20261203'
+version: '20261205'
 dependencies:
   openaf: '>=20251115'
 files:
 - .package.yaml
 - LICENSE
 - README.md
+- docs/httpd-oauth.md
+- docs/mcp-oauth-benchmark.md
+- docs/mcp-oauth.md
+- docs/mcp-oauth2-proxy.md
+- examples/oauth/Dockerfile
+- examples/oauth/compose.yaml
+- examples/oauth/keycloak/compose.yaml
+- examples/oauth/keycloak/http-service.yaml
+- examples/oauth/keycloak/realm.json
+- examples/oauth/keycloak/server.yaml
+- examples/oauth/kubernetes.yaml
+- examples/oauth/minimal.yaml
+- examples/oauth/oauth2-proxy/nginx.conf
+- examples/oauth/oauth2-proxy/oauth2-proxy.cfg
 - oJobBasics.yaml
 - oJobBrowse.yaml
 - oJobCh.yaml
@@ -71,7 +85,21 @@ files:
 - oJobs.yaml
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: 726891be9d5df8e5beefa300260f0550aca41e6d
+  README.md: 8c4c4f54ea630a5daaf7f713dd052cba9deae98e
+  docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
+  docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
+  docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
+  docs/mcp-oauth2-proxy.md: 1db6a75f417a35f5272b142eb95f82be1f5d8247
+  examples/oauth/Dockerfile: c45aab28f0345532e3c013a8ca9bd934b29f13b9
+  examples/oauth/compose.yaml: 9ae1bd6a1fd54f5d2e408e009558d5f46d386557
+  examples/oauth/keycloak/compose.yaml: 1485e9e29c0029639851dc7aad8da322e61e983e
+  examples/oauth/keycloak/http-service.yaml: 294a1afd8321312ac4dc8517958d3d9080b5c5cf
+  examples/oauth/keycloak/realm.json: 8ba40e2788e512bed8118187ee6bd75b15e821fb
+  examples/oauth/keycloak/server.yaml: 7e352e36906e6badb65062a3838695e4eef1c643
+  examples/oauth/kubernetes.yaml: 4bc70f83ca13285c97f69990522facb2eb3d0ba8
+  examples/oauth/minimal.yaml: fa0c43ffcedf253a51c05f0d63c92ec6bd39ef53
+  examples/oauth/oauth2-proxy/nginx.conf: f4253da54f8e84345610124bdd02634fc4d6ac7b
+  examples/oauth/oauth2-proxy/oauth2-proxy.cfg: f107c81709285ff783697bb5c388cd93bba41b67
   oJobBasics.yaml: cbabe5043fcddbac9bf78770331cecb2c6ea7e55
   oJobBrowse.yaml: c7f6b1ab3c1ac12acf78b040d16fe1ea9731fd63
   oJobCh.yaml: 405c0dd5d8fe4fa8ceb06e691af1e9f23791687e
@@ -81,9 +109,9 @@ filesHash:
   oJobEmail.yaml: a9e54b0d2c493091283677b8f2491b471c1683c9
   oJobGIT.yaml: f1a2b6a2544935989c01edc4fadeed8693e515eb
   oJobHBS.yaml: ab15b0efd31f95ee770c77dace146035e0781661
-  oJobHTTPd.yaml: b0faee8255c4d54d4f29a929b8fcfd9f7e79e65c
+  oJobHTTPd.yaml: 9c4ec1d0ba71ba4f7c34eb6ecd9e8a38367fd5cf
   oJobIO.yaml: 18891af0aad39057a19e4f41b15c44ac537c5958
-  oJobMCP.yaml: c53a3af9d38b204113da78b4868f2d2f51bc31de
+  oJobMCP.yaml: 5c3ba137a2690757a65fbefe7d3b69bb3e7e59ec
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
   oJobNet.yaml: 4413085d38724249587f6a790d7e1952a4d9c138
   oJobOPack.yaml: 1c7938fed215545a9721c2251dd43e659858fca7
