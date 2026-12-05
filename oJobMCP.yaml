@@ -98,23 +98,28 @@ jobs:
   exec    : | #js
     if (!args.modern) throw new Error("MCP workflows require modern MCP")
     if (!isString(args.taskStore) || !args.taskStore.trim()) throw new Error("MCP workflows require taskStore")
-    if (args.http && !args.validator) throw new Error("HTTP MCP workflows require authapiurl with a trusted principal")
+    if (args.http && !args.validator) throw new Error("HTTP MCP workflows require OAuth or authapiurl with a trusted principal")
     ow.loadServer()
     if (!isFunction(ow.server.mcp.openWorkflows)) throw new Error("This OpenAF version does not support MCP workflows")
 
     // Give jobs server-owned workflow context and normalize their tool results.
     var bind = (jobName, raw) => {
       if (!isString(jobName) || !ow.oJob.getJob(jobName)) throw new Error("Unknown MCP workflow job " + jobName)
-      return (input, context) => {
+      return (input, context, identity) => {
         var parameters = Object.assign({}, input)
         delete parameters.mcpResult
         delete parameters._httprequest
+        if (args.http) {
+          delete parameters._mcpauth
+          if (isDef(identity)) parameters._mcpauth = clone(identity)
+        }
         parameters.mcp = context
         var output = $job(jobName, parameters)
         if (!isMap(output)) throw new Error("MCP workflow oJob did not return arguments")
+        if (args.http) delete output._mcpauth
         if (isDef(output._err)) {
           if (raw) throw new Error("MCP workflow adapter failed")
-          return { content: [{ type: "text", text: String(output._err) }], isError: true }
+          return { content: [{ type: "text", text: isDef(identity) ? "MCP workflow job failed" : String(output._err) }], isError: true }
         }
         if (isDef(output.mcpResult)) return output.mcpResult
         if (raw) return
@@ -182,6 +187,7 @@ jobs:
         authscheme     : authscheme
         authrealm      : authrealm
         authchallenge  : authchallenge
+        oauth          : oauth
         authapiurl     : authapiurl
         authapimethod  : authapimethod
         authapitimeout : authapitimeout
@@ -223,6 +229,8 @@ jobs:
       desc: (String) The realm reported in the WWW-Authenticate challenge (default is the MCP server's name, or env OJOB_MCP_AUTH_REALM).
     - name: authchallenge
       desc: (Boolean) If true (default), unauthenticated/unauthorized requests receive a WWW-Authenticate header (or env OJOB_MCP_AUTH_CHALLENGE).
+    - name: oauth
+      desc: (Map) Native OAuth resource server configuration with issuer and public resource URL. See docs/mcp-oauth.md for endpoint, scope, profile, and environment settings.
     - name: authapiurl
       desc: (String) If defined (or env OJOB_MCP_AUTH_API_URL), validates the bearer credential by calling this URL instead of comparing it against authtoken. The incoming auth header is forwarded verbatim (same header name and value, including scheme), together with X-OJob-MCP-URI, X-OJob-MCP-Port, X-OJob-MCP-Name, X-OJob-MCP-Title, X-OJob-MCP-Version, X-OJob-MCP-Protocol-Version, X-OJob-MCP-Tool-Prefix and X-OJob-MCP-Stream headers describing this MCP. A 2xx response means valid; any other response, or a request error/timeout, means invalid (fails closed). Mutually exclusive with authtoken -- if both are defined, authapiurl takes precedence.
     - name: authapimethod
@@ -292,9 +300,17 @@ jobs:
       }
       return copy(value || {})
     }
-    var _httpToolArguments = (req, value) => {
+    var _httpClientArguments = value => {
+      if (!_own(value, "_mcpauth")) return value
+      var result = Object.assign(Object.create(null), value)
+      delete result._mcpauth
+      return result
+    }
+    var _httpToolArguments = (req, value, auth) => {
       var result = _toolArguments(value)
       if (!isMap(result)) throw new Error("Tool arguments must be an object")
+      delete result._mcpauth
+      if (isDef(auth)) result._mcpauth = clone(auth)
       result._httprequest = _scrubAuthHeader(req)
       return result
     }
@@ -367,6 +383,55 @@ jobs:
     var _authApiTimeout  = Number(_$(args.authapitimeout).default(getEnv("OJOB_MCP_AUTH_API_TIMEOUT") || 5000))
     var _authApiCacheTTL = Number(_$(args.authapicachettl).default(getEnv("OJOB_MCP_AUTH_API_CACHE_TTL") || 0))
     var _authApiEnabled  = isString(_authApiUrl) && _authApiUrl.length > 0
+
+    // An explicit YAML field overrides its environment counterpart.
+    var _oauthConfig = {}
+    var _oauthEnv = {
+      issuer: "ISSUER", resource: "RESOURCE", audience: "AUDIENCE", validation: "VALIDATION",
+      discovery: "DISCOVERY", metadataURL: "METADATA_URL", jwksURI: "JWKS_URI", introspectionURL: "INTROSPECTION_URL",
+      discoveredEndpointOrigins: "DISCOVERED_ENDPOINT_ORIGINS", scopesSupported: "SCOPES_SUPPORTED",
+      requiredScopes: "REQUIRED_SCOPES", algorithms: "ALGORITHMS", clockSkew: "CLOCK_SKEW", jwtProfile: "JWT_PROFILE",
+      scopeClaim: "SCOPE_CLAIM", claimAllowlist: "CLAIM_ALLOWLIST", accessTokenClaim: "ACCESS_TOKEN_CLAIM",
+      accessTokenValue: "ACCESS_TOKEN_VALUE", allowLoopbackHTTP: "ALLOW_LOOPBACK_HTTP", timeoutMs: "TIMEOUT_MS",
+      maxResponseBytes: "MAX_RESPONSE_BYTES", maxTokenBytes: "MAX_TOKEN_BYTES", jwksCacheTTL: "JWKS_CACHE_TTL",
+      maxJwksKeys: "MAX_JWKS_KEYS", refreshCooldownMs: "REFRESH_COOLDOWN_MS", introspectionCacheTTL: "INTROSPECTION_CACHE_TTL",
+      introspectionCacheMax: "INTROSPECTION_CACHE_MAX", maxIntrospectionRequests: "MAX_INTROSPECTION_REQUESTS",
+      introspectionAuthMethod: "INTROSPECTION_AUTH_METHOD", clientId: "CLIENT_ID", clientIdEnv: "CLIENT_ID_ENV",
+      clientSecretEnv: "CLIENT_SECRET_ENV", clientSecretSec: "CLIENT_SECRET_SEC", metadataRoute: "METADATA_ROUTE",
+      toolScopes: "TOOL_SCOPES", resourceScopes: "RESOURCE_SCOPES", promptScopes: "PROMPT_SCOPES"
+    }
+    var _hasOAuth = typeof args.oauth !== "undefined"
+    if (_hasOAuth && !isMap(args.oauth)) throw new Error("MCP oauth must be a configuration map")
+    var _own = (map, key) => isMap(map) && Object.prototype.hasOwnProperty.call(map, key)
+    Object.keys(_oauthEnv).forEach(key => {
+      if (_own(args.oauth, key)) return
+      var suffix = _oauthEnv[key], env = "OJOB_MCP_OAUTH_" + suffix
+      var raw = getEnv(env)
+      if (isUnDef(raw)) return
+      _hasOAuth = true
+      try {
+        if (["DISCOVERY", "ALLOW_LOOPBACK_HTTP"].indexOf(suffix) >= 0 ||
+            ["CLOCK_SKEW", "TIMEOUT_MS", "MAX_RESPONSE_BYTES", "MAX_TOKEN_BYTES", "JWKS_CACHE_TTL", "MAX_JWKS_KEYS",
+              "REFRESH_COOLDOWN_MS", "INTROSPECTION_CACHE_TTL", "INTROSPECTION_CACHE_MAX", "MAX_INTROSPECTION_REQUESTS",
+              "CLIENT_SECRET_SEC", "TOOL_SCOPES", "RESOURCE_SCOPES", "PROMPT_SCOPES"].indexOf(suffix) >= 0) {
+          _oauthConfig[key] = JSON.parse(raw)
+        } else if (["ALGORITHMS", "CLAIM_ALLOWLIST", "DISCOVERED_ENDPOINT_ORIGINS"].indexOf(suffix) >= 0) {
+          _oauthConfig[key] = raw.trim().charAt(0) === "[" ? JSON.parse(raw) : raw.split(/[, ]+/).filter(v => v.length > 0)
+        } else {
+          _oauthConfig[key] = raw
+        }
+      } catch (e) { throw new Error("Invalid " + env) }
+    })
+    if (_hasOAuth) {
+      Object.keys(args.oauth || {}).forEach(key => {
+        if (!_own(_oauthEnv, key)) throw new Error("Unknown MCP OAuth option")
+        _oauthConfig[key] = args.oauth[key]
+      })
+      if (_authApiEnabled || (isString(_authToken) && _authToken.length > 0))
+        throw new Error("MCP oauth cannot be combined with authtoken or authapiurl")
+      if (!isFunction(ow.server.httpd.oauthResourceServer))
+        throw new Error("MCP OAuth requires an OpenAF build with ow.server.httpd.oauthResourceServer")
+    }
     // Bounded: the cache is keyed by the credential, so distinct (even invalid) tokens would otherwise
     // grow it without limit. Expired entries go first, then the entry closest to expiring.
     var _authApiCacheMax = Number(_$(args.authapicachemax).default(getEnv("OJOB_MCP_AUTH_API_CACHE_MAX") || 1000))
@@ -437,7 +502,7 @@ jobs:
               !/[\x00-\x1f\x7f]/.test(_principal)) _auth.principal = _principal.trim()
         }
       } catch(e) {
-        if (args.debug) logErr("MCP auth API validation error: " + e.message)
+        if (args.debug && !_hasOAuth) logErr("MCP auth API validation error: " + e.message)
         _auth = { ok: false }
       }
 
@@ -462,7 +527,7 @@ jobs:
       var _r = _toolArguments(req)
       Object.keys(_r.header).forEach(k => {
         var name = String(k).toLowerCase()
-        if (name == _authHeader || name == "authorization") delete _r.header[k]
+        if (name == _authHeader || name == "authorization" || (_hasOAuth && ["cookie", "proxy-authorization", "dpop"].indexOf(name) >= 0)) delete _r.header[k]
       })
       return _r
     }
@@ -523,7 +588,7 @@ jobs:
       var _h = {}
       Object.keys(req.header).forEach(k => {
         var _lk = String(k).toLowerCase()
-        if (_lk != _n && _lk != "authorization") _h[k] = req.header[k]
+        if (_lk != _n && _lk != "authorization" && (!_hasOAuth || ["cookie", "proxy-authorization", "dpop"].indexOf(_lk) < 0)) _h[k] = req.header[k]
       })
       return _h
     }
@@ -641,7 +706,7 @@ jobs:
     _toolsInclude.forEach(n => _$(n, "OJOB_MCP_TOOLS_INCLUDE entry").isString().$_("OJOB_MCP_TOOLS_INCLUDE entries must be strings"))
     _toolsExclude.forEach(n => _$(n, "OJOB_MCP_TOOLS_EXCLUDE entry").isString().$_("OJOB_MCP_TOOLS_EXCLUDE entries must be strings"))
 
-    fns = Object.create(null)
+    var fns = Object.create(null)
 
     var _applyTemplateToDescriptions = meta => _applyTemplate(meta, false)
 
@@ -654,15 +719,91 @@ jobs:
     }
     var _isToolEnabled = f => (_toolsInclude.length == 0 || _toolsInclude.indexOf(f) >= 0) && _toolsExclude.indexOf(f) < 0
 
+    // Configure OAuth routes and operation policies before opening a workflow store.
+    var _oauth, _metadataRoute, _toolPolicy, _resourcePolicy, _promptPolicy
+    var _issuer = _oauthConfig.issuer, _resource = _oauthConfig.resource
+    var _audience = _own(_oauthConfig, "audience") ? _oauthConfig.audience : _resource
+    if (_hasOAuth) {
+      var readPolicy = (key, validName) => {
+        var policy = _own(_oauthConfig, key) ? _oauthConfig[key] : {}
+        delete _oauthConfig[key]
+        if (!isMap(policy)) throw new Error("MCP OAuth " + key + " must be a map")
+        var result = Object.create(null)
+        Object.keys(policy).forEach(name => {
+          if (!name || !validName(name)) throw new Error("Invalid MCP OAuth " + key + " target")
+          result[name] = policy[name]
+        })
+        return result
+      }
+      _toolPolicy = readPolicy("toolScopes", name => _own(args.fns, name))
+      _resourcePolicy = readPolicy("resourceScopes", () => true)
+      _promptPolicy = readPolicy("promptScopes", () => true)
+      var metadataOverride = _oauthConfig.metadataRoute
+      delete _oauthConfig.metadataRoute
+      _oauth = ow.server.httpd.oauthResourceServer(_oauthConfig)
+      try {
+        _metadataRoute = global.__ojobOAuthPaths(args.uri, _oauth, metadataOverride)[1]
+        ;[_toolPolicy, _resourcePolicy, _promptPolicy].forEach(policy => {
+          Object.keys(policy).forEach(name => { policy[name] = _oauth.normalizeScopes(policy[name]) })
+        })
+      } catch (e) {
+        _oauth.close()
+        throw e
+      }
+      _cacheHints = { ttlMs: 0, cacheScope: "private" }
+    }
+
+    // An alias that invokes the same configured job inherits the job's scope requirements.
+    var _dispatchJobs = name => {
+      var workflow = _own(args.workflows, name) ? args.workflows[name] : {}
+      return [args.fns[name], workflow.start, workflow.status, workflow.cancel, workflow.resume].filter(isString)
+    }
+    var _jobScopes = Object.create(null)
+    if (_hasOAuth) Object.keys(_toolPolicy).forEach(name => {
+      _dispatchJobs(name).forEach(job => { _jobScopes[job] = (_jobScopes[job] || []).concat(_toolPolicy[name]) })
+    })
+    var _scopesForTool = name => _own(args.fns, name)
+      ? _dispatchJobs(name).reduce((scopes, job) => scopes.concat(_jobScopes[job] || []), _toolPolicy[name] || [])
+        .filter((scope, index, scopes) => scopes.indexOf(scope) === index)
+      : []
+    if (_hasOAuth) Object.keys(args.fns).forEach(name => _oauth.normalizeScopes(_scopesForTool(name)))
+
+    // Authorize the same parsed RPC request the dispatcher will use.
+    var _rpcAccess = auth => request => {
+      var params = isArray(request.params) ? request.params[0] : request.params
+      var scopes = []
+      if (isMap(params)) {
+        if (request.method === "tools/call" && isString(params.name)) {
+          scopes = _scopesForTool(_resolveToolName(params.name))
+        } else if (["resources/read", "skills/get"].indexOf(request.method) >= 0 && isString(params.uri)) {
+          scopes = _resourcePolicy[params.uri] || []
+        } else if (request.method === "prompts/get" && isString(params.name)) {
+          scopes = _promptPolicy[params.name] || []
+        } else if (isDef(_workflows) && ["tasks/get", "tasks/update", "tasks/cancel"].indexOf(request.method) >= 0) {
+          var tool = _workflows.toolForTask(params.taskId, auth.principal)
+          if (isDef(tool)) {
+            var name = _resolveToolName(tool)
+            if (!_isToolEnabled(name) || !_own(args.fns, name)) return _oauth.challenge("insufficient_scope")
+            scopes = _scopesForTool(name)
+          }
+        }
+      }
+      var access = _oauth.authorize(auth, scopes)
+      if (!access.ok) return _oauth.challenge(access.error, scopes)
+    }
+
     var _workflows
     if (isDef(args.workflows) && Object.keys(args.workflows).length > 0) {
       var _prepared = $job("Prepare MCP Workflows", {
         modern: args.modern, workflows: args.workflows, taskStore: args.taskStore, fns: args.fns,
         prefix: args.toolPrefix, included: _toolsInclude, excluded: _toolsExclude,
-        http: true, validator: _authApiEnabled, namespace: JSON.stringify(["http", args.uri, args.description.serverInfo.name, _authApiUrl])
+        http: true, validator: _authApiEnabled || _hasOAuth,
+        namespace: JSON.stringify(["http", args.uri, args.description.serverInfo.name, _hasOAuth ? ["oauth2", _issuer, _resource] : _authApiUrl])
       })
-      if (!isMap(_prepared) || !Object.prototype.hasOwnProperty.call(_prepared, "result"))
+      if (!isMap(_prepared) || !Object.prototype.hasOwnProperty.call(_prepared, "result")) {
+        if (_hasOAuth) _oauth.close()
         throw new Error("Could not prepare MCP workflows")
+      }
       if (!isNull(_prepared.result)) _workflows = _prepared.result
     }
     var _toToolMeta = f => {
@@ -681,43 +822,52 @@ jobs:
       return _meta
     }
 
+    var _rpcOptions = (principal, auth) => ({
+      modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal,
+      workflowIdentity: auth, authorizeRequest: _hasOAuth ? _rpcAccess(auth) : __,
+      resolveWorkflowTool: _hasOAuth ? name => _prefixToolName(_resolveToolName(name)) : __,
+      ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope,
+      tools: () => Object.keys(args.fns).filter(_isToolEnabled).map(_toToolMeta)
+    })
+
     if (args.usestream) {
-      fns[args.uri] = (req, principal) => {
+      fns[args.uri] = (req, principal, auth) => {
         try {
           var _rpcFns = {
               initialize                 : params => {
-                  if (args.debug) log(`initialize -- ${af.toCSLON(params)}`)
+                  if (args.debug && !_hasOAuth) log(`initialize -- ${af.toCSLON(params)}`)
                   return args.description
               },
               "notifications/cancelled"  : params => ({}),
               "notifications/initialized": params => ({}),
               "ping"                     : params => {
-                  if (args.debug) log(`ping -- ${af.toCSLON(params)}`)
+                  if (args.debug && !_hasOAuth) log(`ping -- ${af.toCSLON(params)}`)
                   return {}
               },
               "tools/call"               : params => {
-                  if (args.debug) log(`tools/call -- ${af.toCSLON(params)}`)
+                  if (args.debug && !_hasOAuth) log(`tools/call -- ${af.toCSLON(params)}`)
                   var _res
                   var _toolName = _resolveToolName(params.name)
                   var _known    = _isToolEnabled(_toolName) && Object.prototype.hasOwnProperty.call(args.fns, _toolName) && isDef(args.fns[_toolName])
                   // Only a resolved, enabled tool may fire a hook: an unknown name is attacker-controlled
                   // and unbounded, and must not be turned into a POST on the audit receiver
                   var _hookContext = (_hookEnabled && _known)
-                    ? _startHook(_toolName, params.name, params.arguments || params.input || {}, _getClientMeta(req), _hookHeaders(req))
+                    ? _startHook(_toolName, params.name, _httpClientArguments(params.arguments || params.input || {}), _getClientMeta(req), _hookHeaders(req))
                     : __
-                  _auditLog(_toolName, params.arguments || params.input || {}, req)
+                  _auditLog(_toolName, _httpClientArguments(params.arguments || params.input || {}), req)
                   if (_known) {
                     try {
                       if (isString(args.fns[_toolName])) {
-                        _res = $job(args.fns[_toolName], _httpToolArguments(req, params.arguments || params.input || {}))
+                        _res = $job(args.fns[_toolName], _httpToolArguments(req, params.arguments || params.input || {}, auth))
                         if (isMap(_res)) {
                           delete _res.objId
                           delete _res.execid
                           // Never echo the request (cookies, api keys, auth header) back to the caller
                           delete _res._httprequest
+                        delete _res._mcpauth
                           // Check for _err and treat it as an error
                           if (isDef(_res._err)) {
-                            var errMsg = _res._err
+                            var errMsg = _hasOAuth ? "MCP tool job failed" : _res._err
                             delete _res._err
                             logErr(`Error executing tool '${params.name}': ${errMsg}`)
                             _res = {
@@ -733,15 +883,15 @@ jobs:
                         throw "Function not found: " + _toolName
                       }
                     } catch(e) {
-                      logErr(`Error executing tool '${params.name}': ${e.message}`)
+                      logErr(_hasOAuth ? "MCP tool job failed" : `Error executing tool '${params.name}': ${e.message}`)
                       _res = {
                           content: [{
                               type: "text",
-                              text: `Error executing tool '${params.name}': ${e.message}`
+                              text: _hasOAuth ? "MCP tool job failed" : `Error executing tool '${params.name}': ${e.message}`
                           }],
                           isError: true
                       }
-                      $err(e)
+                      if (!_hasOAuth) $err(e)
                     }
                   } else {
                     _res = {
@@ -772,14 +922,14 @@ jobs:
                   } else {
                     if (isDef(_res) && _res.isError !== true) _res = _res.result
                   }
-                  } catch(eee) { $err(eee) }
+                  } catch(eee) { if (!_hasOAuth) $err(eee) }
 
                   _endHook(_hookContext, _res)
-                  if (args.debug) log(`tools/call -- response: ${af.toCSLON(_res)}`)
+                  if (args.debug && !_hasOAuth) log(`tools/call -- response: ${af.toCSLON(_res)}`)
                   return _res
               },
               "tools/list": params => {
-                  if (args.debug) log(`tools/list -- ${af.toCSLON(params)}`)
+                  if (args.debug && !_hasOAuth) log(`tools/list -- ${af.toCSLON(params)}`)
                   var _fnsMeta = Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f))
                   return {
                       tools: _fnsMeta
@@ -791,8 +941,10 @@ jobs:
           if (isDef(_skillCatalog)) Object.assign(_rpcFns, _skillCatalog.methods)
 
           // Process the JSON-RPC request
-          var _rpcRes = ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal, ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope, tools: () => Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f)) })
+          var _rpcRes = ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug && !_hasOAuth) print(ansiColor("BG(230),BLACK", m)) }, _rpcOptions(principal, auth))
           
+          if (_hasOAuth && _rpcRes.status !== 200) return _rpcRes
+
           // Parse request to check if it's a notification
           var body = (isDef(req.files) && isDef(req.files.postData)) ? req.files.postData : __
           if (isUnDef(body) && isDef(req.data)) body = req.data
@@ -806,7 +958,7 @@ jobs:
 
           // For notifications (no id field), return 204 No Content immediately
           if (isUnDef(reqObj.id)) {
-            if (args.debug) log("Notification received: " + reqObj.method)
+            if (args.debug && !_hasOAuth) log("Notification received: " + reqObj.method)
             return { data: "", mimetype: "text/plain", status: 204, header: {} }
           }
 
@@ -854,45 +1006,46 @@ jobs:
             }
           }
         } catch(e) {
-          return { data: String(e), mimetype: "text/plain", status: 500, header: {} }
+          return { data: _hasOAuth ? "" : String(e), mimetype: "text/plain", status: 500, header: {} }
         }
       }
     } else {
-      fns[args.uri] = (req, principal) => {
+      fns[args.uri] = (req, principal, auth) => {
         var _rpcFns = {
             initialize                 : params => {
-                if (args.debug) log(`initialize -- ${af.toCSLON(params)}`)
+                if (args.debug && !_hasOAuth) log(`initialize -- ${af.toCSLON(params)}`)
                 return args.description
             },
             "notifications/cancelled"  : params => ({}),
             "notifications/initialized": params => ({}),
             "ping"                     : params => {
-                if (args.debug) log(`ping -- ${af.toCSLON(params)}`)
+                if (args.debug && !_hasOAuth) log(`ping -- ${af.toCSLON(params)}`)
                 return {}
             },
             "tools/call"               : params => {
-                if (args.debug) log(`tools/call -- ${af.toCSLON(params)}`)
+                if (args.debug && !_hasOAuth) log(`tools/call -- ${af.toCSLON(params)}`)
                 var _res
                 var _toolName = _resolveToolName(params.name)
                 var _known    = _isToolEnabled(_toolName) && Object.prototype.hasOwnProperty.call(args.fns, _toolName) && isDef(args.fns[_toolName])
                 // Only a resolved, enabled tool may fire a hook: an unknown name is attacker-controlled
                 // and unbounded, and must not be turned into a POST on the audit receiver
                 var _hookContext = (_hookEnabled && _known)
-                  ? _startHook(_toolName, params.name, params.arguments || params.input || {}, _getClientMeta(req), _hookHeaders(req))
+                  ? _startHook(_toolName, params.name, _httpClientArguments(params.arguments || params.input || {}), _getClientMeta(req), _hookHeaders(req))
                   : __
-                _auditLog(_toolName, params.arguments || params.input || {}, req)
+                _auditLog(_toolName, _httpClientArguments(params.arguments || params.input || {}), req)
                 if (_known) {
                   try {
                     if (isString(args.fns[_toolName])) {
-                      _res = $job(args.fns[_toolName], _httpToolArguments(req, params.arguments || params.input || {}))
+                      _res = $job(args.fns[_toolName], _httpToolArguments(req, params.arguments || params.input || {}, auth))
                       if (isMap(_res)) {
                         delete _res.objId
                         delete _res.execid
                         // Never echo the request (cookies, api keys, auth header) back to the caller
                         delete _res._httprequest
+                        delete _res._mcpauth
                         // Check for _err and treat it as an error
                         if (isDef(_res._err)) {
-                          var errMsg = _res._err
+                          var errMsg = _hasOAuth ? "MCP tool job failed" : _res._err
                           delete _res._err
                           logErr(`Error executing tool '${params.name}': ${errMsg}`)
                           _res = {
@@ -908,15 +1061,15 @@ jobs:
                       throw "Function not found: " + _toolName
                     }
                   } catch(e) {
-                    logErr(`Error executing tool '${params.name}': ${e.message}`)
+                    logErr(_hasOAuth ? "MCP tool job failed" : `Error executing tool '${params.name}': ${e.message}`)
                     _res = {
                         content: [{
                             type: "text",
-                            text: `Error executing tool '${params.name}': ${e.message}`
+                            text: _hasOAuth ? "MCP tool job failed" : `Error executing tool '${params.name}': ${e.message}`
                         }],
                         isError: true
                     }
-                    $err(e)
+                    if (!_hasOAuth) $err(e)
                   }
                 } else {
                   _res = {
@@ -947,14 +1100,14 @@ jobs:
                 } else {
                   if (isDef(_res) && _res.isError !== true) _res = _res.result
                 }
-                } catch(eee) { $err(eee) }
+                } catch(eee) { if (!_hasOAuth) $err(eee) }
 
                 _endHook(_hookContext, _res)
-                if (args.debug) log(`tools/call -- response: ${af.toCSLON(_res)}`)
+                if (args.debug && !_hasOAuth) log(`tools/call -- response: ${af.toCSLON(_res)}`)
                 return _res
             },
             "tools/list": params => {
-                if (args.debug) log(`tools/list -- ${af.toCSLON(params)}`)
+                if (args.debug && !_hasOAuth) log(`tools/list -- ${af.toCSLON(params)}`)
                 var _fnsMeta = Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f))
                 return {
                     tools: _fnsMeta
@@ -965,7 +1118,7 @@ jobs:
         if (args.modern) _rpcFns["server/discover"] = params => ow.server.mcp.discoverResult(isDef(_workflows) ? _workflows.describe(args.description) : args.description, _cacheHints)
         if (isDef(_skillCatalog)) Object.assign(_rpcFns, _skillCatalog.methods)
 
-        return ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug) print(ansiColor("BG(230),BLACK", m)) }, { modern: args.modern, serverInfo: args.description.serverInfo, workflows: _workflows, workflowOwner: principal, ttlMs: _cacheHints.ttlMs, cacheScope: _cacheHints.cacheScope, tools: () => Object.keys(args.fns).filter(_isToolEnabled).map(f => _toToolMeta(f)) })
+        return ow.server.httpd.replyJSONRPC(global.__ojobHttp[args.port], req, _rpcFns, log, m => { if (args.debug && !_hasOAuth) print(ansiColor("BG(230),BLACK", m)) }, _rpcOptions(principal, auth))
       }
     }
 
@@ -975,7 +1128,7 @@ jobs:
     // Keep this opt-in, including for legacy-handshake clients connecting with modern=true.
     if (args.modern) {
       var _notificationInnerFn = fns[args.uri]
-      fns[args.uri] = (req, principal) => {
+      fns[args.uri] = (req, principal, auth) => {
         if (req.method == "POST") {
           var _body = (isDef(req.files) && isDef(req.files.postData)) ? req.files.postData : req.data
           var _notification
@@ -984,17 +1137,17 @@ jobs:
               !Object.prototype.hasOwnProperty.call(_notification, "id") &&
               (!Object.prototype.hasOwnProperty.call(_notification, "params") || isMap(_notification.params)) &&
               ["notifications/initialized", "notifications/cancelled", "notifications/roots/list_changed"].indexOf(_notification.method) >= 0) {
-            if (args.debug) log("Notification received: " + _notification.method)
+            if (args.debug && !_hasOAuth) log("Notification received: " + _notification.method)
             return { data: "", mimetype: "text/plain", status: 202, header: {} }
           }
         }
-        return _notificationInnerFn(req, principal)
+        return _notificationInnerFn(req, principal, auth)
       }
     }
 
     // Wraps the MCP endpoint with a bearer-token check when auth is configured; no-op otherwise
+    var _innerFn = fns[args.uri]
     if (_authEnabled) {
-      var _innerFn = fns[args.uri]
       fns[args.uri] = req => {
         var _hdr = isMap(req) && isMap(req.header) ? req.header[_authHeader] : __
         var _auth = _authApiEnabled ? _authCheckExternal(_hdr) : { ok: _authCheck(_hdr) }
@@ -1003,12 +1156,23 @@ jobs:
       }
     }
 
-    // Add handler for .well-known endpoint (optional OAuth discovery)
-    /*fns[args.uri + "/.well-known/oauth-authorization-server"] = req => {
-      return { data: "{}", mimetype: "application/json", status: 404, header: {} }
-    }*/
-
-    ow.server.httpd.route(global.__ojobHttp[args.port], Object.assign({}, global.__ojobRoutes[args.port], fns))
+    // Register the resource and its metadata through the shared HTTP adapter.
+    var _server = global.__ojobHttp[args.port]
+    if (_hasOAuth) {
+      try {
+        global.__ojobRegisterOAuth(args.port, args.uri, _oauth, _audience, _metadataRoute,
+          (req, server, auth) => _innerFn(req, auth.principal, auth), true, () => {
+            if (isDef(_workflows)) _workflows.close()
+            if (isDef(_skillCatalog) && isFunction(_skillCatalog.close)) _skillCatalog.close()
+          })
+      } catch (e) {
+        _oauth.close()
+        if (isDef(_workflows)) _workflows.close()
+        throw e
+      }
+    } else {
+      ow.server.httpd.route(_server, Object.assign({}, global.__ojobRoutes[args.port], fns))
+    }
     log("READY [" + args.port + "]")
 
 # --------------------------

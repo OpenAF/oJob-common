@@ -1,0 +1,25 @@
+include:
+- oJobMCP.yaml
+
+ojob:
+  daemon: true
+
+todo:
+- (httpdStart): 17878
+- (httpdMCP): 17878
+  ((uri)): /mcp
+  ((oauth)):
+    issuer: https://id.example.org/realms/mcp
+    resource: https://mcp.example.org/mcp
+  ((fnsMeta)):
+    ping:
+      description: Check MCP connectivity
+      inputSchema:
+        type: object
+  ((fns)):
+    ping: Ping
+
+jobs:
+- name: Ping
+  exec: |
+    args.text = "PONG!"

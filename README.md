@@ -1003,6 +1003,14 @@ Provides MCP (Model Context Protocol) server functionality for handling requests
 
 Starts a MCP server that listens for HTTP requests and executes jobs based on the requests.
 
+For native OAuth, supply the public resource URL and a trusted issuer using
+`((oauth))`. The server validates JWT access tokens or uses explicit token
+introspection, exposes RFC 9728 metadata, and passes verified identity to jobs.
+The [OAuth guide](docs/mcp-oauth.md) includes the complete YAML and environment
+reference, Keycloak fixture, provider configuration, and deployment examples. The
+[OAuth2 Proxy and Keycloak guide](docs/mcp-oauth2-proxy.md) shows how to share a
+Keycloak realm across browser applications and native OAuth MCP.
+
 | Argument | Type | Mandatory | Description |
 |----------|------|-----------|-------------|
 | port | Number | Yes | The port to listen on |
@@ -1013,6 +1021,7 @@ Starts a MCP server that listens for HTTP requests and executes jobs based on th
 | toolPrefix | String | No | Prefix for exposed wire tool names; does not change the source `fns` keys (defaults to empty) |
 | fnsMeta | Map | No | Metadata for the functions available in the MCP server (defaults to {}) |
 | fns | Map | Yes | Functions/jobs to be executed when called from the MCP server |
+| oauth | Map | No | Native OAuth resource server configuration. See the [OAuth configuration and deployment guide](docs/mcp-oauth.md). |
 | authtoken | String | No | If defined (or env `OJOB_MCP_AUTH_TOKEN`), requires this bearer token on every request. If not defined, no authentication is enforced |
 | authheader | String | No | The request header to read the credential from (default `"authorization"`, or env `OJOB_MCP_AUTH_HEADER`) |
 | authscheme | String | No | The authorization scheme prefix expected before the token (default `"Bearer"`, or env `OJOB_MCP_AUTH_SCHEME`) |
@@ -1107,6 +1116,10 @@ Starts a MCP stdio server to handle requests with execution of jobs.
 For both transports, `OJOB_MCP_TOOLS_INCLUDE` and `OJOB_MCP_TOOLS_EXCLUDE` are optional environment variables parsed as JSON/SLON arrays of exact, unprefixed `fns` keys. An unset or empty include list allows all tools; exclusions take precedence. For example, `OJOB_MCP_TOOLS_INCLUDE='["ping", "echo"]' OJOB_MCP_TOOLS_EXCLUDE='["echo"]' ojob my-mcp.yaml` exposes only `ping`. Tool prefixes affect only the MCP wire name, not filtering.
 
 ### Skills over MCP
+
+For OAuth-protected HTTP MCP, use `resourceScopes` to require additional scopes
+for skill resources by URI. The policy also applies when `skills/get` looks up
+the same URI. See the [OAuth configuration guide](docs/mcp-oauth.md#scope-and-identity-rules).
 
 Set `modern: true` and supply `skills` to publish Agent Skills over HTTP or
 stdio. Each skill has a `SKILL.md` with YAML frontmatter containing a name and
@@ -1263,7 +1276,7 @@ jobs:
 - To support clients without Tasks, explicitly set `fallback: sync` on a
   task-enabled tool. This calls its `fns` job through the ordinary synchronous
   tool path. Select fallback only for jobs that can complete in that path.
-- HTTP workflows require `authapiurl`. The validator must return a successful
+- HTTP workflows use native OAuth identity or `authapiurl`. With `authapiurl`, the validator must return a successful
   status and an `X-OJob-MCP-Principal` response header. Use a stable identity
   per caller and return it for every credential that represents that caller.
   Clients can use a rotated credential to resume a task owned by that
@@ -1822,6 +1835,12 @@ jobs:
 ```
 
 ### oJobHTTPd.yaml
+
+`(httpdService)` accepts a native `((oauth))` map with the same core issuer,
+resource, token validation and global scope options as MCP. The service receives
+verified identity as `auth` in `execURI` and publishes an unauthenticated
+metadata route. See [Protect oJobHTTPd services with OAuth](docs/httpd-oauth.md)
+for a complete service example and a runnable Keycloak fixture.
 
 `HTTP Service` and `HTTP SSE Service` preserve an explicit `execPre`; when omitted,
 they use `HTTP Default Auth`. An explicit empty string overrides that default.

@@ -148,7 +148,7 @@ try {
       try {
       var handler, calls = [], registry = Object.create({ inherited: 'private-job' });
       registry.echo = 'echo-job';
-      var runtime = { loadObj:function(){}, obj:{http:function(){this.exec=function(){return {responseCode:200};};}}, server: { mcp: ow.server.mcp, httpd: {
+      var runtime = { loadServer:function(){return this.server;}, loadObj:function(){}, obj:{http:function(){this.exec=function(){return {responseCode:200};};}}, server: { mcp: ow.server.mcp, httpd: {
         route: function(hs, routes) { handler = routes['/mcp']; },
         replyJSONRPC: ow.server.httpd.replyJSONRPC
       } } };
@@ -177,7 +177,7 @@ try {
   check('STDIO safely registers special own tool names and rejects prototype arguments', function() {
     var handlers, called = 0, registry = {};
     Object.defineProperty(registry, '__proto__', {value:'echo-job',enumerable:true});
-    var runtime = {loadServer:function(){},server:{mcpStdio:function(description, metadata, fs) { handlers = fs; }}};
+    var runtime = {loadServer:function(){},server:{mcp:ow.server.mcp,mcpStdio:function(description, metadata, fs) { handlers = fs; }}};
     new Function('args', 'ow', 'getEnv', '$job', job('oJobMCP.yaml', 'STDIO MCP Server').exec)(
       {fns:registry,fnsMeta:{}}, runtime, function(){}, function(name,args){called++; return {text:'ok'};}
     );

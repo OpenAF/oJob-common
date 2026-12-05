@@ -1,0 +1,5 @@
+services:
+  mcp:
+    image: ${OPENAF_MCP_IMAGE:-openaf-mcp-oauth:local}
+    ports:
+      - "127.0.0.1:17878:17878"

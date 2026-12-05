@@ -137,6 +137,63 @@ jobs:
       if (isUnDef(global.__ojobPreRoutes[args.port])) global.__ojobPreRoutes[args.port] = ""
       if (isUnDef(global.__ojobHttpUriPrefix)) global.__ojobHttpUriPrefix = {}
 
+      // Share OAuth route ownership and lifecycle across HTTP and MCP services.
+      if (isUnDef(global.__ojobRegisterOAuth)) {
+        global.__ojobHttpOAuth = {}
+        global.__ojobOAuthPaths = (uri, oauth, metadataOverride) => {
+          var metadata = typeof metadataOverride === "undefined" ? oauth.metadataPath() : metadataOverride
+          var routable = path => isString(path) && /^\/(?:[A-Za-z0-9._~!$&'()+,;=:@/-]*)$/.test(path) &&
+            path.indexOf("//") < 0 && !path.split("/").some(part => part === "." || part === "..")
+          if (!routable(uri) || !routable(metadata) || uri === metadata ||
+              new java.net.URI(oauth.metadata().resource).getRawQuery() !== null)
+            throw new Error("Invalid HTTP OAuth resource or metadata route")
+          return [uri, metadata]
+        }
+        global.__ojobPutHttpRoute = (port, uri, handler) => {
+          var registration = $lock("ojob-http-oauth-registration")
+          registration.lock()
+          try {
+            if ((global.__ojobHttpOAuth[port] || []).some(entry => entry.paths.indexOf(uri) >= 0))
+              throw new Error("HTTP service route is reserved")
+            global.__ojobRoutes[port][uri] = handler
+          } finally { registration.unlock() }
+        }
+        global.__ojobRegisterOAuth = (port, uri, oauth, audience, metadataOverride, handler, exact, onClose) => {
+          var paths = global.__ojobOAuthPaths(uri, oauth, metadataOverride)
+          var metadata = oauth.metadata(), issuer = metadata.authorization_servers[0], resource = metadata.resource
+          var missing = () => ({ data: "", mimetype: "text/plain", status: 404, header: {} })
+          var routes = Object.create(null)
+          var protect = oauth.wrap((req, server, identity) => {
+            try {
+              var reply = handler(req, server, identity)
+              reply.header = Object.assign({}, reply.header, { "Cache-Control": "no-store" })
+              return reply
+            } catch (e) {
+              return { data: "", mimetype: "text/plain", status: 500, header: { "Cache-Control": "no-store" } }
+            }
+          })
+          routes[uri] = (req, server) => !exact || req.uri === uri ? protect(req, server) : missing()
+          routes[paths[1]] = req => req.uri === paths[1] ? oauth.metadataHandler(req) : missing()
+
+          var registration = $lock("ojob-http-oauth-registration")
+          registration.lock()
+          try {
+            var registered = global.__ojobHttpOAuth[port] || []
+            if (registered.some(entry => entry.issuer === issuer && entry.audience === audience && entry.resource !== resource))
+              throw new Error("Different HTTP OAuth resources on one port must use different audiences per issuer")
+            if (paths.some(path => Object.prototype.hasOwnProperty.call(global.__ojobRoutes[port], path)))
+              throw new Error("HTTP OAuth route conflicts with an existing service")
+            ow.server.httpd.route(global.__ojobHttp[port], routes, __, __, __, paths)
+            global.__ojobHttpOAuth[port] = registered.concat([{ issuer: issuer, audience: audience,
+              resource: resource, paths: paths, close: () => {
+                oauth.close()
+                if (isFunction(onClose)) onClose()
+              } }])
+            addOnOpenAFShutdown(oauth.close)
+          } finally { registration.unlock() }
+        }
+      }
+
       global.__ojobHttpUriPrefix[args.port] = args.uriPrefix
       if (isUnDef(global.__ojobRoutes[args.port])) {
         if (args.mapLibs) {
@@ -177,6 +234,10 @@ jobs:
   exec: | #js
       if (isUnDef(args.port)) args.port = 8091; else args.port = Number(args.port)
       ow.server.httpd.stop(global.__ojobHttp[args.port])
+      if (isDef(global.__ojobHttpOAuth) && isArray(global.__ojobHttpOAuth[args.port])) {
+        global.__ojobHttpOAuth[args.port].forEach(entry => entry.close())
+        delete global.__ojobHttpOAuth[args.port]
+      }
       delete global.__ojobHttp[args.port]
       delete global.__ojobHttpUriPrefix[args.port]
       
@@ -226,6 +287,7 @@ jobs:
         auditTemplate: auditTemplate
         error        : error
         execPre      : execPre
+        oauth        : oauth
   help :
     text: Provides a HTTP service definition. If using sequential jobs do ensure that the job 'HTTP Start Server' gets executed first.
     expects:
@@ -241,6 +303,8 @@ jobs:
       desc: (String) Provide an audit logging template based on the request argument.           
     - name: error
       desc: (Boolean) If true will return the error in case of exception.
+    - name: oauth
+      desc: (Map) Native OAuth resource server configuration. The authenticated context is available as auth in execURI.
     - name: execPre
       desc: (String) A pre-execution code include to execURI useful for authentication
   exec : | #js
@@ -252,10 +316,13 @@ jobs:
 
       if (isUnDef(args.execPre)) args.execPre = _$(global.__ojobPreRoutes[args.port]).default("")
 
+      var protectedService = typeof args.oauth !== "undefined"
       var fn = __
       if (args.audit) {
          fn = (req, reply) => {
-            var data = merge(req, { 
+            var auditRequest = protectedService ? { method: req.method, uri: req.uri,
+              header: { "remote-addr": req.header["remote-addr"], "user-agent": req.header["user-agent"] } } : req
+            var data = merge(auditRequest, {
                reply: {
                   status  : reply.status,
                   mimetype: reply.mimetype
@@ -269,17 +336,39 @@ jobs:
          }
       }
 
-      global.__ojobRoutes[args.port][args.uri] = function(r) {
-         try {
-            var res = (new Function("var request = arguments[0]; var server = global.__ojobHttp[" + args.port + "]; var port = " + String(args.port) + "; var uri = '" + args.uri + "'; " + args.execPre + "; " + args.execURI))(r)
-            if (!isMap(res)) res = ow.server.httpd.reply(res, void 0, void 0, {})
-            if (fn) fn(r, res)
-            return res
-         } catch(e) {
-            if (args.error) {
-               return { data: String(e), mimetype: "text/plain", status: 500, header: {} }
-            }
-         }
+      // Keep the legacy handler's locals and arguments when OAuth is absent.
+      var runOAuth = protectedService
+        ? new Function("request", "server", "port", "uri", "auth", args.execPre + "; " + args.execURI) : __
+      var handler = (r, server, auth) => {
+        try {
+          var res = protectedService ? runOAuth(r, server, args.port, args.uri, auth) :
+            (new Function("var request = arguments[0]; var server = global.__ojobHttp[" + args.port +
+              "]; var port = " + String(args.port) + "; var uri = " + JSON.stringify(args.uri) + "; " +
+              args.execPre + "; " + args.execURI))(r)
+          if (!isMap(res)) res = ow.server.httpd.reply(res, __, __, {})
+          if (fn) fn(r, res)
+          return res
+        } catch (e) {
+          if (protectedService || args.error)
+            return { data: protectedService ? "" : String(e), mimetype: "text/plain", status: 500, header: {} }
+        }
+      }
+      if (protectedService) {
+        if (!isFunction(ow.server.httpd.oauthResourceServer))
+          throw new Error("HTTP oauth requires an OpenAF build with ow.server.httpd.oauthResourceServer")
+        if (!isMap(args.oauth)) throw new Error("HTTP oauth must be a configuration map")
+        var config = Object.assign({}, args.oauth), metadataOverride = config.metadataRoute
+        delete config.metadataRoute
+        var oauth = ow.server.httpd.oauthResourceServer(config)
+        try {
+          global.__ojobRegisterOAuth(args.port, args.uri, oauth,
+            typeof config.audience === "undefined" ? config.resource : config.audience, metadataOverride, handler, false)
+        } catch (e) {
+          oauth.close()
+          throw e
+        }
+      } else {
+        global.__ojobPutHttpRoute(args.port, args.uri, handler)
       }
 
 # -------------------
@@ -910,7 +999,7 @@ jobs:
          }
       }
 
-      global.__ojobRoutes[args.port][args.uri] = function(r) {
+      global.__ojobPutHttpRoute(args.port, args.uri, function(r) {
          try {
             var pis = new java.io.PipedInputStream()
             var pos = new java.io.PipedOutputStream(pis)
@@ -960,4 +1049,4 @@ jobs:
                return { data: String(e), mimetype: "text/plain", status: 500, header: {} }
             }
          }
-      }
+      })

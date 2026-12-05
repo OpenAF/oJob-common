@@ -126,7 +126,7 @@ def stdio_call(proc):
 def http_call(port):
     def call(method, token="original", caps=CAPS, **params):
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                   "Authorization": "Bearer " + token, "Mcp-Method": method}
+                   "Authorization": "Bearer " + token, "Mcp-Method": method, "MCP-Protocol-Version": "2026-07-28"}
         if "taskId" in params or "name" in params:
             headers["Mcp-Name"] = params.get("taskId", params.get("name"))
         request = urllib.request.Request(f"http://127.0.0.1:{port}/mcp",

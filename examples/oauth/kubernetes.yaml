@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: openaf-mcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: openaf-mcp}
+  template:
+    metadata:
+      labels: {app: openaf-mcp}
+    spec:
+      containers:
+      - name: mcp
+        image: registry.example.org/openaf-mcp-oauth:local
+        ports:
+        - name: http
+          containerPort: 17878
+        readinessProbe:
+          httpGet:
+            path: /.well-known/oauth-protected-resource/mcp
+            port: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: openaf-mcp
+spec:
+  selector: {app: openaf-mcp}
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: openaf-mcp
+spec:
+  ingressClassName: nginx
+  tls:
+  - hosts: [mcp.example.org]
+    secretName: openaf-mcp-tls
+  rules:
+  - host: mcp.example.org
+    http:
+      paths:
+      - path: /mcp
+        pathType: Exact
+        backend:
+          service:
+            name: openaf-mcp
+            port: {name: http}
+      - path: /.well-known/oauth-protected-resource/mcp
+        pathType: Exact
+        backend:
+          service:
+            name: openaf-mcp
+            port: {name: http}

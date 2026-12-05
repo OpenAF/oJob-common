@@ -1,0 +1,40 @@
+include:
+- oJobMCP.yaml
+
+ojob:
+  daemon: true
+
+todo:
+- (httpdStart): 17878
+  ((host)): 127.0.0.1
+- (httpdMCP): 17878
+  ((uri)): /mcp
+  ((oauth)):
+    issuer: http://127.0.0.1:18080/realms/openaf-mcp
+    resource: http://127.0.0.1:17878/mcp
+    allowLoopbackHTTP: true
+    jwtProfile: keycloak
+    scopesSupported: [mcp:read]
+    requiredScopes: [mcp:read]
+    toolScopes:
+      update: [mcp:write]
+  ((fnsMeta)):
+    ping:
+      description: Check OAuth and show the verified subject
+      inputSchema:
+        type: object
+    update:
+      description: Demonstrate an OAuth scope check
+      inputSchema:
+        type: object
+  ((fns)):
+    ping: Ping
+    update: Update
+
+jobs:
+- name: Ping
+  exec: |
+    args.text = "PONG! Subject " + args._mcpauth.subject
+- name: Update
+  exec: |
+    args.text = "Scope mcp:write verified"

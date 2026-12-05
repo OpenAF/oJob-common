@@ -1,0 +1,22 @@
+include:
+- oJobHTTPd.yaml
+
+ojob:
+  daemon: true
+
+todo:
+- (httpdStart): 17880
+  ((host)): 127.0.0.1
+- (httpdService): 17880
+  ((uri)): /api/status
+  ((oauth)):
+    issuer: http://127.0.0.1:18080/realms/openaf-mcp
+    resource: http://127.0.0.1:17880/api/status
+    allowLoopbackHTTP: true
+    jwtProfile: keycloak
+    scopesSupported: [api:read]
+    requiredScopes: [api:read]
+  ((execURI)): |
+    if (request.uri !== uri) return ow.server.httpd.reply("", 404)
+    if (request.method !== "GET") return ow.server.httpd.reply("", 405, __, { Allow: "GET" })
+    return ow.server.httpd.reply({ status: "ready", principal: auth.principal })

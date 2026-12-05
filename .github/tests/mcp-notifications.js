@@ -12,7 +12,7 @@ function equal(actual, expected) {
 }
 function endpoint(stream, modern, token, olderDispatcher) {
   var handler, dispatches = 0;
-  var runtime = { server: { mcp: ow.server.mcp, httpd: {
+  var runtime = { loadServer: function() { return this.server; }, server: { mcp: ow.server.mcp, httpd: {
     route: function(server, routes) { handler = routes['/mcp']; },
     replyJSONRPC: function() {
       dispatches++;

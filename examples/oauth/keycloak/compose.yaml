@@ -1,0 +1,8 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    command: ["start-dev", "--import-realm", "--hostname=http://127.0.0.1:18080"]
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - "./realm.json:/opt/keycloak/data/import/openaf-mcp-realm.json:ro"
