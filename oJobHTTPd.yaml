@@ -18,6 +18,7 @@ jobs:
         uriPrefix: uriPrefix
         cp       : cp
         mapLibs  : mapLibs
+        tlsProfile: tlsProfile
   help :     
    text   : Provides and starts a HTTP server.
    expects:
@@ -35,6 +36,8 @@ jobs:
      desc: (String) Optionally providing the classpath URL to include the keystore file
    - name: uriPrefix
      desc: (String) Optionally a URI prefix to be applied to all routes
+   - name: tlsProfile
+     desc: (Map) Java HTTPS client authentication with a PKCS12 trustStore and trustStorePasswordEnv.
    - name: mapLibs
      desc: (boolean) Map also internal libs (e.g. jquery, css, etc...)
   exec : | #js
@@ -132,7 +135,12 @@ jobs:
       if (isDef(args.keystore)) ks = args.keystore
       args.mapLibs = _$(args.mapLibs).isBoolean().default(false)
 
-      if (isUnDef(global.__ojobHttp[args.port])) global.__ojobHttp[args.port] = (isDef(args.hs) ? args.hs : ow.server.httpd.start(args.port, args.host, ks, args.pass))
+      // A mutual TLS listener must be created with its trust configuration before binding.
+      if (isUnDef(global.__ojobHttp[args.port])) {
+        if (isDef(args.tlsProfile) && isDef(args.hs)) throw new Error("OAuth TLS configuration requires an owned listener")
+        global.__ojobHttp[args.port] = isDef(args.hs) ? args.hs : ow.server.httpd.start(args.port, args.host, ks, args.pass,
+          __, __, 30000, isDef(args.tlsProfile) ? "java" : __, args.tlsProfile)
+      }
 
       if (isUnDef(global.__ojobPreRoutes[args.port])) global.__ojobPreRoutes[args.port] = ""
       if (isUnDef(global.__ojobHttpUriPrefix)) global.__ojobHttpUriPrefix = {}

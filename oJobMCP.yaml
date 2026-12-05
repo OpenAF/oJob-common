@@ -398,6 +398,7 @@ jobs:
       introspectionCacheMax: "INTROSPECTION_CACHE_MAX", maxIntrospectionRequests: "MAX_INTROSPECTION_REQUESTS",
       introspectionAuthMethod: "INTROSPECTION_AUTH_METHOD", clientId: "CLIENT_ID", clientIdEnv: "CLIENT_ID_ENV",
       clientSecretEnv: "CLIENT_SECRET_ENV", clientSecretSec: "CLIENT_SECRET_SEC", metadataRoute: "METADATA_ROUTE",
+      senderConstraint: "SENDER_CONSTRAINT",
       toolScopes: "TOOL_SCOPES", resourceScopes: "RESOURCE_SCOPES", promptScopes: "PROMPT_SCOPES"
     }
     var _hasOAuth = typeof args.oauth !== "undefined"
@@ -410,10 +411,11 @@ jobs:
       if (isUnDef(raw)) return
       _hasOAuth = true
       try {
+        if (suffix === "SENDER_CONSTRAINT" && raw.length > 4096) throw new Error("OAuth policy too large")
         if (["DISCOVERY", "ALLOW_LOOPBACK_HTTP"].indexOf(suffix) >= 0 ||
             ["CLOCK_SKEW", "TIMEOUT_MS", "MAX_RESPONSE_BYTES", "MAX_TOKEN_BYTES", "JWKS_CACHE_TTL", "MAX_JWKS_KEYS",
               "REFRESH_COOLDOWN_MS", "INTROSPECTION_CACHE_TTL", "INTROSPECTION_CACHE_MAX", "MAX_INTROSPECTION_REQUESTS",
-              "CLIENT_SECRET_SEC", "TOOL_SCOPES", "RESOURCE_SCOPES", "PROMPT_SCOPES"].indexOf(suffix) >= 0) {
+              "CLIENT_SECRET_SEC", "SENDER_CONSTRAINT", "TOOL_SCOPES", "RESOURCE_SCOPES", "PROMPT_SCOPES"].indexOf(suffix) >= 0) {
           _oauthConfig[key] = JSON.parse(raw)
         } else if (["ALGORITHMS", "CLAIM_ALLOWLIST", "DISCOVERED_ENDPOINT_ORIGINS"].indexOf(suffix) >= 0) {
           _oauthConfig[key] = raw.trim().charAt(0) === "[" ? JSON.parse(raw) : raw.split(/[, ]+/).filter(v => v.length > 0)

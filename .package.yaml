@@ -72,6 +72,7 @@ files:
 - oJobMCP.yaml
 - oJobManager.yaml
 - oJobNet.yaml
+- oJobOAuth.yaml
 - oJobOPack.yaml
 - oJobQueue.yaml
 - oJobRAID.yaml
@@ -83,7 +84,6 @@ files:
 - oJobWatchDog.yaml
 - oJobXLS.yaml
 - oJobs.yaml
-- ojob.pid
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
   README.md: 8c4c4f54ea630a5daaf7f713dd052cba9deae98e
@@ -110,11 +110,12 @@ filesHash:
   oJobEmail.yaml: a9e54b0d2c493091283677b8f2491b471c1683c9
   oJobGIT.yaml: f1a2b6a2544935989c01edc4fadeed8693e515eb
   oJobHBS.yaml: ab15b0efd31f95ee770c77dace146035e0781661
-  oJobHTTPd.yaml: 9c4ec1d0ba71ba4f7c34eb6ecd9e8a38367fd5cf
+  oJobHTTPd.yaml: 3f86706817e4810f42ca59735c7c2bdbf3a71295
   oJobIO.yaml: 18891af0aad39057a19e4f41b15c44ac537c5958
-  oJobMCP.yaml: 5c3ba137a2690757a65fbefe7d3b69bb3e7e59ec
+  oJobMCP.yaml: 85ec9229ac66b7d8628691c55dd9ca92aa416cd4
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
   oJobNet.yaml: 4413085d38724249587f6a790d7e1952a4d9c138
+  oJobOAuth.yaml: 285f5f760ba1b9746163e455d3a8292c0b601e2b
   oJobOPack.yaml: 1c7938fed215545a9721c2251dd43e659858fca7
   oJobQueue.yaml: 7f08700877c8b5018fab572e1871f25725eb8f61
   oJobRAID.yaml: 45abfb107032e10413555ac9dd20f52b182a5430
@@ -126,4 +127,3 @@ filesHash:
   oJobWatchDog.yaml: 86bccd57f19defd2f77eef3cb6a9f587f3c07f9b
   oJobXLS.yaml: 00def6b195d7487989d7aa2c774b584a0e0b01a0
   oJobs.yaml: 83d8406c43b4a5325686467ed80911a9c1e26d49
-  ojob.pid: 87e8afb96281d75960706226549aeb12aeec943b

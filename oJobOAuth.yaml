@@ -1,0 +1,82 @@
+jobs:
+
+# Start a dedicated OAuth issuer listener.
+- name: OAuth Start Server
+  typeArgs:
+    shortcut:
+      name: oauthServerStart
+      keyArg: port
+      args:
+        oauth: oauth
+        host: host
+        keystore: keystore
+        passwordEnv: passwordEnv
+        tlsProfile: tlsProfile
+  help:
+    text: Starts an OAuth authorization server for pre-registered machine clients.
+    expects:
+    - name: port
+      desc: Dedicated HTTP listener port.
+      required: true
+    - name: oauth
+      desc: Configuration for ow.server.oauth.authorizationServer.
+      required: true
+    - name: host
+      desc: Listener host. Defaults to loopback.
+    - name: keystore
+      desc: HTTPS listener keystore.
+    - name: passwordEnv
+      desc: Environment variable holding the keystore password.
+    - name: tlsProfile
+      desc: Java HTTPS client authentication trust settings.
+  check:
+    in:
+      port: isNumber
+      oauth: isMap
+      host: isString.default('127.0.0.1')
+  exec: |
+    // Validate the issuer before allocating the listener.
+    ow.loadServer()
+    var store = global.__ojobOAuthIssuers || (global.__ojobOAuthIssuers = Object.create(null))
+    if (isDef(store[args.port]) || isDef(ow.server.httpd.getHS(args.port))) throw new Error("OAuth issuer port is already in use")
+    var loopback = ["127.0.0.1", "::1", "localhost"].indexOf(args.host) >= 0
+    var password = isDef(args.passwordEnv) ? getEnv(args.passwordEnv) : __
+    if (isDef(args.keystore) && !isString(password)) throw new Error("HTTPS keystore password unavailable")
+    if (isUnDef(args.keystore) && !loopback) throw new Error("OAuth issuer requires HTTPS on non-loopback listeners")
+    var issuer = ow.server.oauth.authorizationServer(args.oauth), server
+    try {
+      var tls = isDef(args.keystore) ? (args.tlsProfile || { clientAuth: false }) : args.tlsProfile
+      server = ow.server.httpd.start(args.port, args.host, args.keystore, password, __, __, 30000, "java", tls)
+      issuer.mount(server)
+      store[args.port] = { instance: issuer, listener: server }
+      addOnOpenAFShutdown(() => issuer.close())
+    } catch(e) {
+      issuer.close()
+      if (isDef(server)) ow.server.httpd.stop(server)
+      throw e
+    }
+
+# Stop the issuer and its dedicated listener.
+- name: OAuth Stop Server
+  typeArgs:
+    shortcut:
+      name: oauthServerStop
+      keyArg: port
+  help:
+    text: Closes an issuer created by OAuth Start Server.
+    expects:
+    - name: port
+      desc: Dedicated OAuth listener port.
+      required: true
+  check:
+    in:
+      port: isNumber
+  exec: |
+    // Stop only listeners owned by this job.
+    var store = global.__ojobOAuthIssuers
+    if (isDef(store) && isDef(store[args.port])) {
+      var entry = store[args.port]
+      entry.instance.close()
+      ow.server.httpd.stop(entry.listener)
+      delete store[args.port]
+    }
