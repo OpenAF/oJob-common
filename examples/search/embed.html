@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!--
+  Embeds the oJobSearch box in any page.
+
+  Same site:       serve this page from the search host and keep action="/search".
+  Allowlisted site: set action and the script src to the absolute search URL, and add this page's
+                    origin to the search job's security.allowedOrigins (e.g. http://127.0.0.1:8091):
+
+                      cd examples/search && python3 -m http.server 8091 --bind 127.0.0.1
+                      open http://127.0.0.1:8091/embed.html
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Portal</title>
+  <style>
+    body { font-family: -apple-system, Calibri, "DejaVu Sans", sans-serif; margin: 3em; }
+    form { display: flex; gap: .5em; max-width: 40em; }
+    input[type=search] { flex: 1; padding: .45em .6em; }
+  </style>
+</head>
+<body>
+  <h1>Portal</h1>
+
+  <!-- data-ojob-search: form.js adds the hidden _st token and fetches a fresh one on submit -->
+  <form data-ojob-search action="http://127.0.0.1:8090/search">
+    <input type="search" name="q" placeholder="Search artifacts, images, packages and docs…" required>
+    <!-- Optional: restrict sources (ids from the search job; "wiki" for the wiki) -->
+    <!-- <input type="hidden" name="sources" value="files,wiki"> -->
+    <button type="submit">Search</button>
+  </form>
+
+  <script src="http://127.0.0.1:8090/search/@@/form.js" defer></script>
+</body>
+</html>

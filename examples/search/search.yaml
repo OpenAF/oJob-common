@@ -1,0 +1,74 @@
+# Federated search example.
+#
+#   ojob examples/search/search.yaml root=/some/folder
+#   open http://127.0.0.1:8090/search
+#
+# Optional:
+#   SEARCH_SECRET / SEARCH_API_TOKEN environment variables (empty = random secret / no API)
+#   uncomment the wiki and minia blocks below
+#
+# To add the S3, ECR and CodeArtifact browsers, install their opacks and include their YAML
+# (oJobS3.yaml, oJobECR.yaml, oJobCodeArtifact.yaml) and add the matching mounts to "todo"
+# (see the commented entries). Each one needs options.query.enabled = true to be searchable.
+include:
+- oJobSearch.yaml
+# - oJobS3.yaml
+# - oJobECR.yaml
+# - oJobCodeArtifact.yaml
+
+ojob:
+  daemon    : true
+  argsFromEnvs: true
+
+todo:
+- (httpdStart): 8090
+  ((host    )): 127.0.0.1
+
+- (httpdBrowse): 8090
+  ((uri     )): /files
+  ((path    )): "${root:-.}"
+  ((options )):
+    query:
+      enabled: true
+
+# - (S3Browse): 8090
+#   ((uri      )): /s3
+#   ((url      )): https://s3.eu-west-1.amazonaws.com
+#   ((bucket   )): my-bucket
+#   ((region   )): eu-west-1
+#   ((options  )): { query: { enabled: true, maxScanned: 20000, timeoutMs: 5000 } }
+# - (ECRBrowse): 8090
+#   ((uri      )): /ecr
+#   ((region   )): eu-west-1
+#   ((options  )): { query: { enabled: true } }
+# - (CodeArtifactBrowse): 8090
+#   ((uri      )): /packages
+#   ((region   )): eu-west-1
+#   ((options  )): { query: { enabled: true } }
+
+- (httpdSearch): 8090
+  ((uri      )): /search
+  ((title    )): Search
+  ((sources  )):
+  - { id: files, name: Files, uri: /files }
+  # - { id: s3,       name: Artifacts, uri: /s3, timeoutMs: 6000 }
+  # - { id: ecr,      name: Images,    uri: /ecr }
+  # - { id: packages, name: Packages,  uri: /packages, timeoutMs: 10000 }
+  # - { id: remote,   name: Other site, type: remote, url: "https://other.example/api/browse",
+  #     browseUri: /files, linkURL: "https://other.example/files" }
+  ((security )):
+    secret        : "${SEARCH_SECRET:-}"
+    allowedOrigins: [ "http://127.0.0.1:8091" ]
+  ((api      )):
+    token: "${SEARCH_API_TOKEN:-}"
+  # Wiki content search through a running mini-a wiki MCP server:
+  #   ojob ../mini-a/mcps/mcp-wiki-safe.yaml wikiroot=./wiki onport=8888 host=127.0.0.1
+  # ((wiki     )):
+  #   name : Wiki
+  #   limit: 10
+  #   mcp  : { type: remote, url: "http://127.0.0.1:8888/mcp" }
+  # Continue-in-chat handoff to mini-a web:
+  #   mini-a-web.sh onport=8889 webhandoffsecret=$SEARCH_HANDOFF_SECRET webhandofforigins=http://127.0.0.1:8090
+  # ((minia    )):
+  #   url   : "http://127.0.0.1:8889"
+  #   secret: "${SEARCH_HANDOFF_SECRET}"

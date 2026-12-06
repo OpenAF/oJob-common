@@ -1,0 +1,675 @@
+help:
+  text: |
+    Federated search page over oJobBrowse mounts (local or remote), with an optional mini-a wiki MCP content search
+    and an optional signed "continue in chat" handoff to mini-a web. See docs/search.md.
+
+include:
+- oJobHTTPd.yaml
+- oJobBrowse.yaml
+
+code:
+  ojob-search.js: |
+    // ---------------------------------------------------------------------------------------------
+    // Crypto helpers
+    // ---------------------------------------------------------------------------------------------
+    var _bytes = s => new java.lang.String(String(s)).getBytes("UTF-8")
+    exports.hex = function(bytes) {
+      var out = []
+      for (var i = 0; i < bytes.length; i++) {
+        var b = bytes[i] & 0xff
+        out.push((b < 16 ? "0" : "") + b.toString(16))
+      }
+      return out.join("")
+    }
+    exports.randomHex = function(n) {
+      var arr = java.lang.reflect.Array.newInstance(java.lang.Byte.TYPE, n || 16)
+      new java.security.SecureRandom().nextBytes(arr)
+      return exports.hex(arr)
+    }
+    exports.hmac = function(secret, data) {
+      var mac = javax.crypto.Mac.getInstance("HmacSHA256")
+      mac.init(new javax.crypto.spec.SecretKeySpec(_bytes(secret), "HmacSHA256"))
+      return exports.hex(mac.doFinal(_bytes(data)))
+    }
+    exports.equals = function(a, b) {
+      if (!isString(a) || !isString(b)) return false
+      return java.security.MessageDigest.isEqual(_bytes(a), _bytes(b))
+    }
+
+    // Stateless time-windowed tokens: "<epochSeconds>.<nonce>.<hmac(purpose|ts|nonce)>"
+    exports.issueToken = function(secret, purpose, nowMs) {
+      var ts = String(Math.floor((isNumber(nowMs) ? nowMs : now()) / 1000)), nonce = exports.randomHex(12)
+      return ts + "." + nonce + "." + exports.hmac(secret, String(purpose) + "|" + ts + "|" + nonce)
+    }
+    // Returns "ok", "invalid", "expired" or "replayed"
+    exports.verifyToken = function(secret, token, purpose, ttlSec, used, nowMs) {
+      if (!isString(token) || token.length > 256) return "invalid"
+      var parts = token.split(".")
+      if (parts.length != 3 || !/^\d{1,12}$/.test(parts[0]) || !/^[0-9a-f]{8,64}$/.test(parts[1])) return "invalid"
+      if (!exports.equals(parts[2], exports.hmac(secret, String(purpose) + "|" + parts[0] + "|" + parts[1]))) return "invalid"
+      var nowSec = Math.floor((isNumber(nowMs) ? nowMs : now()) / 1000), ts = Number(parts[0])
+      if (ts > nowSec + 30 || nowSec - ts > ttlSec) return "expired"
+      if (isDef(used)) {
+        var k = parts[0] + "." + parts[1]
+        // Purge expired nonces opportunistically
+        if (used.size() > 1000) used.keySet().toArray().forEach(e => { if (nowSec - Number(String(e).split(".")[0]) > ttlSec) used.remove(e) })
+        if (used.putIfAbsent(k, true) != null) return "replayed"
+      }
+      return "ok"
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Request helpers
+    // ---------------------------------------------------------------------------------------------
+    var _normOrigin = o => String(o).trim().toLowerCase().replace(/\/+$/, "")
+    exports.originOf = function(url) {
+      try {
+        var u = new java.net.URI(String(url))
+        if (u.getScheme() == null || u.getHost() == null) return __
+        return _normOrigin(u.getScheme() + "://" + u.getHost() + (u.getPort() > 0 ? ":" + u.getPort() : ""))
+      } catch(e) { return __ }
+    }
+    exports.selfOrigins = function(request, security) {
+      var h = request.header || {}, host = h.host
+      if (security.trustForwarded === true && isString(h["x-forwarded-host"])) host = String(h["x-forwarded-host"]).split(",")[0].trim()
+      if (!isString(host) || host.length == 0) return []
+      return ["http://" + host, "https://" + host].map(_normOrigin)
+    }
+    exports.originAllowed = function(origin, request, security) {
+      if (!isString(origin)) return false
+      origin = _normOrigin(origin)
+      return exports.selfOrigins(request, security).indexOf(origin) >= 0 || security.allowedOrigins.indexOf(origin) >= 0
+    }
+    // Same-site check for state-establishing requests (POST)
+    exports.checkOrigin = function(request, security) {
+      var h = request.header || {}
+      if (isString(h.origin) && h.origin.length > 0) {
+        if (h.origin == "null") return { ok: false, reason: "opaque origin" }
+        return exports.originAllowed(h.origin, request, security) ? { ok: true, origin: _normOrigin(h.origin) } : { ok: false, reason: "origin not allowed" }
+      }
+      var site = h["sec-fetch-site"]
+      if (site == "same-origin") return { ok: true }
+      if (isString(h.referer)) {
+        var ro = exports.originOf(h.referer)
+        if (isDef(ro) && exports.originAllowed(ro, request, security)) return { ok: true, origin: ro }
+        return { ok: false, reason: "referer not allowed" }
+      }
+      return { ok: false, reason: "missing origin" }
+    }
+    exports.validQuery = function(q, max) {
+      if (!isString(q)) return __
+      q = q.trim()
+      if (q.length == 0 || q.length > max || /[\x00-\x1f\x7f]/.test(q)) return __
+      return q
+    }
+    exports.esc = value => global.__ojobHttpEscapeText(isUnDef(value) || value === null ? "" : value)
+    exports.encPath = p => String(p).split("/").map(global.__ojobHttpFileLink).join("/")
+    exports.safeHref = function(u) {
+      if (!isString(u)) return __
+      u = u.trim()
+      if (/^https?:\/\//i.test(u) || (u.startsWith("/") && !u.startsWith("//"))) return u
+      return __
+    }
+    var _jsonForScript = o => stringify(o, __, "").replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029")
+
+    // Run fn in another thread without killing it on timeout (providers keep their own scan budgets)
+    exports.task = function(fn, onDone) {
+      var latch = new java.util.concurrent.CountDownLatch(1), box = {}
+      $do(() => {
+        try { box.v = fn() } catch(e) { box.e = e } finally {
+          latch.countDown()
+          if (isFunction(onDone)) try { onDone() } catch(e2) {}
+        }
+      })
+      return {
+        await: ms => {
+          if (!latch.await(Math.max(1, ms), java.util.concurrent.TimeUnit.MILLISECONDS)) return { timedOut: true }
+          return isDef(box.e) ? { error: box.e } : { value: box.v }
+        }
+      }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Sources
+    // ---------------------------------------------------------------------------------------------
+    exports.uriPrefix = function(port) {
+      var m = global.__ojobHttpUriPrefix || {}
+      return String(_$(m[String(port)]).default(_$(m[port]).default("")) || "")
+    }
+    var _join = function() { return Array.prototype.slice.call(arguments).filter(p => isDef(p) && String(p).length > 0).join("/").replace(/\/{2,}/g, "/") }
+    var _normPath = p => String(_$(p).default("")).replace(/^\/+|\/+$/g, "")
+
+    var _mapList = function(res, src, base) {
+      var fields = isArray(res.fields) ? res.fields : [], key = res.key || fields[0], list = isArray(res.list) ? res.list : []
+      var si = isMap(res.searchInfo) ? res.searchInfo : {}
+      return {
+        id: src.id, name: src.name, status: "ok",
+        rows: list.map(r => {
+          var values = isMap(r.values) ? r.values : {}, rel = String(_$(values[key]).default(""))
+          return {
+            label: rel,
+            href: isDef(base) ? base + exports.encPath(rel) + (r.isDirectory ? "/" : "") : __,
+            dir: r.isDirectory === true,
+            meta: fields.filter(f => f != key && isDef(values[f]) && values[f] !== null && String(values[f]).length > 0)
+                        .slice(0, 4).map(f => ({ name: String(f), value: String(values[f]) }))
+          }
+        }),
+        info: {
+          complete: si.complete !== false && si.truncated !== true && si.timedOut !== true,
+          truncated: si.truncated === true, timedOut: si.timedOut === true, refreshing: si.refreshing === true,
+          message: isString(si.message) ? si.message.substring(0, 300) : __,
+          total: isMap(res.pageInfo) && isNumber(res.pageInfo.total) ? res.pageInfo.total : list.length
+        }
+      }
+    }
+
+    exports.searchLocal = function(cfg, src, q) {
+      var port = isDef(src.port) ? src.port : cfg.port
+      var opts = (global.__GBHTTPD || {})[String(port) + src.uri]
+      if (isUnDef(opts)) return { id: src.id, name: src.name, status: "unavailable", message: "Browse mount not found" }
+      if (opts.old === true || !isMap(opts._fns) || !isFunction(opts._fns.search) || !(isMap(opts.query) && opts.query.enabled))
+        return { id: src.id, name: src.name, status: "unsupported", message: "Search is not enabled for this source" }
+      var path = _normPath(src.path)
+      var params = merge({ recursive: "1" }, src.params || {})
+      params.q = q
+      params.searchAll = "1"
+      var req = { uri: src.uri.replace(/\/+$/, "") + "/" + (path.length ? path + "/" : ""), method: "GET", params: params, header: {} }
+      req = require("ojob-browse-contract.js").browseRequest(req, opts)
+      var browseBase = (exports.uriPrefix(port) + "/" + src.uri.replace(/^\/+|\/+$/g, "") + "/" + (path.length ? exports.encPath(path) + "/" : "")).replace(/\/{2,}/g, "/")
+      var res = opts._fns.search(req, opts)
+      var out = _mapList(res, src, browseBase)
+      out.browseHref = browseBase + "?q=" + encodeURIComponent(q)
+      return out
+    }
+
+    exports.searchRemote = function(cfg, src, q) {
+      var path = _normPath(src.path)
+      var params = merge({ recursive: "1" }, src.params || {})
+      params.action = "search"
+      params.q = q
+      params.path = path
+      params.searchAll = "1"
+      if (isDef(src.browseUri)) params.browseUri = src.browseUri
+      var qs = Object.keys(params).map(k => encodeURIComponent(k) + "=" + encodeURIComponent(String(params[k]))).join("&")
+      var ropts = { timeout: src.timeoutMs, throwExceptions: true }
+      if (isMap(src.headers)) ropts.requestHeaders = src.headers
+      if (isDef(src.auth)) ropts.auth = src.auth
+      var res = $rest(ropts).get(src.url + (src.url.indexOf("?") >= 0 ? "&" : "?") + qs)
+      if (isString(res)) res = jsonParse(res, true)
+      if (!isMap(res) || isDef(res.error)) return { id: src.id, name: src.name, status: "error", message: "Remote search failed" }
+      var base = isString(src.linkURL) ? src.linkURL.replace(/\/+$/, "") + "/" + (path.length ? exports.encPath(path) + "/" : "") : __
+      var out = _mapList(res, src, isDef(base) ? exports.safeHref(base) : __)
+      if (isDef(base) && isDef(exports.safeHref(base))) out.browseHref = base + "?q=" + encodeURIComponent(q)
+      return out
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Wiki (mini-a mcp-wiki*.yaml through any $mcp client type)
+    // ---------------------------------------------------------------------------------------------
+    exports.mcpClient = function(key, mcpCfg) {
+      global.__GBSEARCHMCP = global.__GBSEARCHMCP || {}
+      if (isUnDef(global.__GBSEARCHMCP[key])) {
+        var c = $mcp(Object.assign({}, mcpCfg))
+        c.initialize()
+        global.__GBSEARCHMCP[key] = c
+      }
+      return global.__GBSEARCHMCP[key]
+    }
+    exports.parseToolResult = function(r) {
+      if (isMap(r) && r.isError === true) throw new Error("wiki tool error")
+      if (isMap(r) && isMap(r.structuredContent)) return r.structuredContent
+      if (isMap(r) && isArray(r.content)) {
+        var text = r.content.filter(c => c.type == "text").map(c => String(c.text)).join("\n")
+        try { return JSON.parse(text) } catch(e1) {}
+        try { var t = af.fromTOON(text); if (isMap(t)) return t } catch(e2) {}
+        return { text: text }
+      }
+      if (isString(r)) {
+        try { return JSON.parse(r) } catch(e3) { return { text: r } }
+      }
+      return isMap(r) ? r : {}
+    }
+    exports.searchWiki = function(cfg, q) {
+      var w = cfg.wiki, data
+      try {
+        var client = exports.mcpClient(String(cfg.port) + cfg.uri, w.mcp)
+        data = exports.parseToolResult(client.callTool(w.tool, merge(w.args || {}, { query: q, limit: w.limit })))
+      } catch(e) {
+        // Drop the client so the next search reconnects
+        if (isDef(global.__GBSEARCHMCP)) delete global.__GBSEARCHMCP[String(cfg.port) + cfg.uri]
+        throw e
+      }
+      if (isMap(data) && data.ok === false) return { id: "__wiki", name: w.name, status: "error", message: "Wiki search unavailable" }
+      var items = isArray(data.results) ? data.results : (isArray(data.hits) ? data.hits : (isArray(data.matches) ? data.matches : []))
+      var labels = ["candidate", "query match", "related evidence"]
+      var rows = items.slice(0, w.limit).map(it => {
+        it = isMap(it) ? it : { title: String(it) }
+        var href = exports.safeHref(it.sourceUrl || it.url)
+        if (isUnDef(href) && isString(w.viewURL) && isString(it.path)) href = exports.safeHref(w.viewURL.replace("{{path}}", exports.encPath(String(it.path).replace(/^\/+/, ""))))
+        var snippet = it.summary || it.passage || it.snippet || it.excerpt || it.description
+        if (isUnDef(snippet) && isArray(it.lines)) snippet = it.lines.map(l => isMap(l) ? l.text || l.line : l).join(" … ")
+        return {
+          label: String(it.title || it.path || it.ref || "").substring(0, 200),
+          href: href,
+          path: isString(it.path) ? it.path : __,
+          snippet: isDef(snippet) ? String(snippet).substring(0, w.snippetChars) : __,
+          tag: isString(it.match) && labels.indexOf(it.match) < 0 ? String(it.match).substring(0, 80) : (isString(it.match) ? it.match : __)
+        }
+      })
+      if (rows.length == 0 && isString(data.text) && data.text.trim().length) rows.push({ label: w.name, snippet: data.text.substring(0, w.snippetChars) })
+      var partial = data.outcome == "partial" || data.truncated === true || (isMap(data.coverage) && data.coverage.complete === false)
+      return {
+        id: "__wiki", name: w.name, status: "ok", rows: rows,
+        info: { complete: !partial, truncated: data.truncated === true, message: isString(data.warning) ? data.warning.substring(0, 300) : __, total: rows.length }
+      }
+    }
+
+    // Runs one source (or the wiki) honouring its timeout
+    // Starts one source in a worker. The concurrency permit is held until the worker really ends,
+    // even when the caller stops waiting, so maxConcurrent bounds the actual background work.
+    exports.startSource = function(cfg, id, q) {
+      var src = id == "__wiki" ? cfg.wiki : cfg.sources.filter(s => s.id == id)[0]
+      if (isUnDef(src)) return { src: __, result: { id: id, status: "unknown", message: "Unknown source" } }
+      if (!cfg._sem.tryAcquire(2, java.util.concurrent.TimeUnit.SECONDS)) return { src: src, result: { id: id, name: src.name, status: "busy", message: "Too many searches in progress" } }
+      var t
+      try {
+        t = exports.task(() => id == "__wiki" ? exports.searchWiki(cfg, q) : (src.type == "remote" ? exports.searchRemote(cfg, src, q) : exports.searchLocal(cfg, src, q)), () => cfg._sem.release())
+      } catch(e) {
+        cfg._sem.release()
+        throw e
+      }
+      return { src: src, task: t }
+    }
+    exports.finishSource = function(id, started, waitMs) {
+      if (isDef(started.result)) return started.result
+      var src = started.src, r = started.task.await(waitMs)
+      if (r.timedOut) return { id: id, name: src.name, status: "timeout", message: "The source did not answer in time" }
+      if (isDef(r.error)) {
+        var st = r.error.httpStatus
+        if (st != 403 && st != 400) logErr("oJobSearch | source '" + id + "' failed: " + String(r.error))
+        return { id: id, name: src.name, status: "error", message: st == 403 ? "Access denied" : "Search failed" }
+      }
+      return r.value
+    }
+    exports.runSource = function(cfg, id, q) {
+      var started = exports.startSource(cfg, id, q)
+      return exports.finishSource(id, started, isDef(started.src) ? started.src.timeoutMs : 0)
+    }
+
+    // Signed mini-a handoff form fields
+    exports.handoff = function(cfg, q) {
+      var m = cfg.minia, ts = String(Math.floor(now() / 1000)), nonce = exports.randomHex(16)
+      return {
+        action: m.url.replace(/\/+$/, "") + "/handoff",
+        fields: { prompt: q, ts: ts, nonce: nonce, sig: exports.hmac(m.secret, "mini-a-handoff|" + ts + "|" + nonce + "|" + q) }
+      }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Rendering
+    // ---------------------------------------------------------------------------------------------
+    var CSS = [
+      '.markdown-body{--s-fg:#57606a;--s-strong:#24292f;--s-border:#d0d7de;--s-bg:#fff;--s-soft:#f6f8fa;--s-accent:#0969da}',
+      '.markdown-body-dark{--s-fg:#9198a1;--s-strong:#e6edf3;--s-border:#3d444d;--s-bg:#0d1117;--s-soft:#161b22;--s-accent:#4493f8;color-scheme:dark}',
+      '.ojs{max-width:1200px;margin:0 auto;font-family:-apple-system,Calibri,"DejaVu Sans",sans-serif}',
+      '.ojs-head{display:flex;align-items:center;gap:1em;margin:0 0 1em}.ojs-head h2{margin:0;border:0;padding:0;flex:none}.ojs-head img{margin-left:auto}',
+      '.ojs-form{display:flex;gap:.5em;flex:1;margin:0}.ojs-form input[type=search]{flex:1;min-width:0;padding:.45em .6em;border:1px solid var(--s-border);border-radius:6px;background:var(--s-bg);color:var(--s-strong);font:inherit}',
+      '.ojs-form button,.ojs-chat button{padding:.45em .9em;border:1px solid var(--s-border);border-radius:6px;background:var(--s-soft);color:var(--s-strong);font:inherit;cursor:pointer}',
+      '.ojs-form button:hover,.ojs-chat button:hover{border-color:var(--s-accent)}',
+      '.ojs-msg{margin:.5em 0;color:var(--s-fg)}',
+      '.ojs-chips{display:flex;flex-wrap:wrap;gap:.4em;margin:0 0 1em}.ojs-chips label{display:inline-flex;align-items:center;gap:.35em;padding:.15em .6em;border:1px solid var(--s-border);border-radius:999px;font-size:.85em;color:var(--s-fg);cursor:pointer}',
+      '.ojs-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:1.5em}@media(max-width:900px){.ojs-grid{grid-template-columns:1fr}}.ojs-grid.ojs-nowiki{grid-template-columns:1fr}',
+      '.ojs-src{border:1px solid var(--s-border);border-radius:6px;margin:0 0 1em;padding:.6em .8em}.ojs-src[hidden]{display:none}',
+      '.ojs-src h3{display:flex;align-items:center;gap:.6em;margin:0 0 .4em;font-size:1em;border:0}.ojs-src h3 a{margin-left:auto;font-weight:normal;font-size:.85em}',
+      '.ojs-badge{font-size:.75em;font-weight:normal;padding:.05em .5em;border-radius:999px;background:var(--s-soft);color:var(--s-fg);border:1px solid var(--s-border)}',
+      '.ojs-badge[data-state=partial],.ojs-badge[data-state=timeout]{border-color:#bf8700}.ojs-badge[data-state=error]{border-color:#cf222e}',
+      '.ojs-list{list-style:none;margin:0;padding:0}.ojs-list li{padding:.3em 0;border-top:1px solid var(--s-soft);overflow-wrap:anywhere}.ojs-list li:first-child{border-top:0}',
+      '.ojs-meta{display:block;font-size:.8em;color:var(--s-fg)}.ojs-snippet{display:block;font-size:.85em;color:var(--s-fg);margin-top:.15em}',
+      '.ojs-empty{color:var(--s-fg);font-size:.9em}.ojs-note{font-size:.8em;color:var(--s-fg);margin-top:.4em}',
+      '.ojs-chat{margin:1em 0;padding:.8em;border:1px dashed var(--s-border);border-radius:6px;display:flex;align-items:center;gap:1em}.ojs-chat span{color:var(--s-fg);font-size:.9em}'
+    ].join("")
+
+    var _page = function(cfg, server, html, script) {
+      ow.loadTemplate()
+      var md = "<style>" + CSS + "</style>\n" + html + (isDef(script) ? "\n<script>" + script + "</script>" : "") + "\n"
+      var reply = server.replyOKHTML(String(ow.template.parseMD2HTML(md, true)))
+      reply.header = Object.assign({}, reply.header, exports.headers(cfg))
+      return reply
+    }
+    exports.headers = function(cfg) {
+      return {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Content-Security-Policy": "frame-ancestors 'self'" + (cfg.security.allowedOrigins.length ? " " + cfg.security.allowedOrigins.join(" ") : "")
+      }
+    }
+    var _logo = cfg => isString(cfg.logo) && cfg.logo.length ? '<img src="' + exports.esc(cfg.logo) + '" alt="" height="32">' : ""
+    var _form = function(cfg, base, q, token) {
+      return '<form class="ojs-form" method="POST" action="' + exports.esc(base) + '" data-ojob-search>' +
+        '<input type="search" name="q" value="' + exports.esc(q) + '" maxlength="' + cfg.security.maxQueryLength + '" placeholder="' + exports.esc(cfg.placeholder) + '" aria-label="Search" required autofocus>' +
+        '<input type="hidden" name="_st" value="' + exports.esc(token) + '">' +
+        '<button type="submit">Search</button></form>'
+    }
+    exports.base = (cfg) => (exports.uriPrefix(cfg.port) + "/" + cfg.uri.replace(/^\/+|\/+$/g, "")).replace(/\/{2,}/g, "/")
+
+    exports.renderForm = function(cfg, server, q, message) {
+      var base = exports.base(cfg)
+      var html = '<div class="ojs"><div class="ojs-head"><h2>' + exports.esc(cfg.title) + '</h2>' + _form(cfg, base, q || "", exports.issueToken(cfg.security.secret, "form")) + _logo(cfg) + '</div>' +
+        (isString(message) ? '<p class="ojs-msg">' + exports.esc(message) + '</p>' : "") + '</div>'
+      return _page(cfg, server, html)
+    }
+
+    exports.renderResults = function(cfg, server, q, selected) {
+      var base = exports.base(cfg), sources = cfg.sources.filter(s => selected.indexOf(s.id) >= 0)
+      var withWiki = isMap(cfg.wiki) && selected.indexOf("__wiki") >= 0
+      var html = '<div class="ojs"><div class="ojs-head"><h2>' + exports.esc(cfg.title) + '</h2>' + _form(cfg, base, q, exports.issueToken(cfg.security.secret, "form")) + _logo(cfg) + '</div>'
+      var all = sources.map(s => ({ id: s.id, name: s.name }))
+      if (withWiki) all.push({ id: "__wiki", name: cfg.wiki.name })
+      if (all.length > 1) html += '<div class="ojs-chips" role="group" aria-label="Sources">' + all.map(s => '<label><input type="checkbox" data-src="' + exports.esc(s.id) + '" checked> ' + exports.esc(s.name) + '</label>').join("") + '</div>'
+      var section = s => '<section class="ojs-src" data-src="' + exports.esc(s.id) + '" aria-live="polite"><h3><span>' + exports.esc(s.name) + '</span><span class="ojs-badge" data-state="pending">searching…</span></h3><div class="ojs-body"><span class="ojs-empty">Searching…</span></div></section>'
+      html += '<div class="ojs-grid' + (withWiki ? '' : ' ojs-nowiki') + '"><div class="ojs-main">' + sources.map(section).join("") + '</div>'
+      if (withWiki) html += '<aside class="ojs-wiki">' + section({ id: "__wiki", name: cfg.wiki.name }) + '</aside>'
+      html += '</div>'
+      var hand
+      if (isMap(cfg.minia)) {
+        hand = exports.handoff(cfg, q)
+        html += '<div class="ojs-chat"><form id="ojs-handoff" method="POST" action="' + exports.esc(hand.action) + '" target="_blank" rel="noopener">' +
+          Object.keys(hand.fields).map(k => '<input type="hidden" name="' + k + '" value="' + exports.esc(hand.fields[k]) + '">').join("") +
+          '<button type="submit">' + exports.esc(cfg.minia.label) + '</button></form><span>' + exports.esc(cfg.minia.hint) + '</span></div>'
+      }
+      html += '</div>'
+      var client = {
+        base: base, q: q, rt: exports.issueToken(cfg.security.secret, "results|" + sha256(q)),
+        ids: all.map(s => s.id), pollMs: cfg.pollMs, pollMax: cfg.pollMax,
+        handoffRefreshMs: isMap(cfg.minia) ? Math.max(15, Math.floor(cfg.minia.ttl / 2)) * 1000 : 0
+      }
+      return _page(cfg, server, html, "var OJS=" + _jsonForScript(client) + ";\n" + exports.CLIENT_JS)
+    }
+
+    // Client-side renderer: builds DOM with textContent only (no HTML injection)
+    exports.CLIENT_JS = [
+      '(function(C){',
+      'function post(p,d){return fetch(C.base+"/@@/"+p,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(d)}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})}',
+      'function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}',
+      'function link(h,x){if(!h)return el("span",null,x);var a=el("a",null,x);a.href=h;return a}',
+      'function sec(id){return document.querySelector(\'.ojs-src[data-src="\'+CSS.escape(id)+\'"]\')}',
+      'function badge(s,st,x){var b=s.querySelector(".ojs-badge");b.dataset.state=st;b.textContent=x}',
+      'function render(id,r){var s=sec(id);if(!s)return;var body=s.querySelector(".ojs-body");body.textContent="";',
+      ' var old=s.querySelector("h3 a");if(old)old.remove();',
+      ' if(r.status!=="ok"){badge(s,r.status==="timeout"?"timeout":"error",r.status==="timeout"?"timed out":(r.status==="unsupported"?"n/a":"error"));body.appendChild(el("span","ojs-empty",r.message||"Unavailable"));return}',
+      ' var i=r.info||{},n=(r.rows||[]).length;',
+      ' badge(s,i.refreshing?"pending":(i.complete?"complete":"partial"),(i.total>n?n+" of "+i.total:String(n))+(i.refreshing?" · searching…":(i.complete?"":" · partial")));',
+      ' if(r.browseHref){var a=link(r.browseHref,"open ↗");s.querySelector("h3").appendChild(a)}',
+      ' if(!n){body.appendChild(el("span","ojs-empty",i.refreshing?"Searching…":"No matches"))}',
+      ' else{var ul=el("ul","ojs-list");r.rows.forEach(function(row){var li=el("li");li.appendChild(link(row.href,row.label+(row.dir?"/":"")));',
+      '  if(row.tag){li.appendChild(document.createTextNode(" "));li.appendChild(el("span","ojs-badge",row.tag))}',
+      '  if(row.meta&&row.meta.length)li.appendChild(el("span","ojs-meta",row.meta.map(function(m){return m.name+": "+m.value}).join(" · ")));',
+      '  if(row.snippet)li.appendChild(el("span","ojs-snippet",row.snippet));ul.appendChild(li)});body.appendChild(ul)}',
+      ' if(i.message)body.appendChild(el("div","ojs-note",i.message))}',
+      'function load(id,n){post("source",{id:id,q:C.q,rt:C.rt}).then(function(r){render(id,r);if(r.info&&r.info.refreshing&&n<C.pollMax)setTimeout(function(){load(id,n+1)},C.pollMs)}).catch(function(e){if(e.message==="HTTP 503"&&n<C.pollMax){setTimeout(function(){load(id,n+1)},2000);return}render(id,{status:"error",message:e.message==="HTTP 403"?"This search expired; please search again":"Search failed ("+e.message+")"})})}',
+      'C.ids.forEach(function(id){load(id,0)});',
+      'var KEY="ojs-hidden:"+C.base,hidden={};try{hidden=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}',
+      'document.querySelectorAll(".ojs-chips input[data-src]").forEach(function(cb){var id=cb.dataset.src,s=sec(id);if(hidden[id]){cb.checked=false;if(s)s.hidden=true}',
+      ' cb.addEventListener("change",function(){if(s)s.hidden=!cb.checked;if(cb.checked)delete hidden[id];else hidden[id]=1;try{localStorage.setItem(KEY,JSON.stringify(hidden))}catch(e){}})});',
+      'var hf=document.getElementById("ojs-handoff");',
+      'function refresh(){post("handoff",{q:C.q,rt:C.rt}).then(function(h){hf.action=h.action;Object.keys(h.fields).forEach(function(k){var i=hf.querySelector(\'input[name="\'+k+\'"]\');if(i)i.value=h.fields[k]})}).catch(function(){})}',
+      'if(hf&&C.handoffRefreshMs>0){setInterval(refresh,C.handoffRefreshMs);hf.addEventListener("submit",function(){setTimeout(refresh,200)})}',
+      '})(OJS);'
+    ].join("\n")
+
+    // Embeddable helper: fetches a fresh token right before submitting any form[data-ojob-search]
+    exports.FORM_JS = [
+      '(function(){',
+      'var s=document.currentScript,base=new URL(s.getAttribute("data-base")||s.src.replace(/\\/@@\\/form\\.js(\\?.*)?$/,""),location.href).href;',
+      'function arm(f){if(f.__ojs)return;f.__ojs=1;if(!f.getAttribute("action"))f.action=base;if(!f.querySelector("input[name=_st]")){var h=document.createElement("input");h.type="hidden";h.name="_st";f.appendChild(h)}',
+      ' f.method="POST";f.addEventListener("submit",function(e){if(f.__ojsReady){f.__ojsReady=0;return}e.preventDefault();',
+      '  fetch(base+"/@@/token",{credentials:"omit",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(t){f.querySelector("input[name=_st]").value=t.token;f.__ojsReady=1;if(f.requestSubmit)f.requestSubmit();else f.submit()}).catch(function(){f.__ojsReady=1;f.submit()})})}',
+      'function scan(){document.querySelectorAll("form[data-ojob-search]").forEach(arm)}',
+      'if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",scan);else scan();',
+      '})();'
+    ].join("\n")
+
+    // ---------------------------------------------------------------------------------------------
+    // HTTP handlers
+    // ---------------------------------------------------------------------------------------------
+    var _json = (cfg, obj, status, extra) => ({ data: stringify(obj, __, ""), mimetype: "application/json", status: status || 200, header: Object.assign({}, exports.headers(cfg), extra || {}) })
+    var _text = (cfg, msg, status, extra) => ({ data: msg, mimetype: "text/plain", status: status, header: Object.assign({}, exports.headers(cfg), extra || {}) })
+    var _selected = function(cfg, param) {
+      var all = cfg.sources.map(s => s.id).concat(isMap(cfg.wiki) ? ["__wiki"] : [])
+      if (!isString(param) || param.trim().length == 0) return all
+      var want = param.split(",").map(s => s.trim()).map(s => s == "wiki" ? "__wiki" : s)
+      var sel = all.filter(id => want.indexOf(id) >= 0)
+      return sel.length ? sel : all
+    }
+
+    exports.handle = function(request, server, port, uri) {
+      var cfg = global.__GBSEARCH[String(port) + uri]
+      var rel
+      try { rel = global.__ojobHttpRelativePath(request.uri, uri) } catch(e) { return _text(cfg, "Not found", 404) }
+      var method = String(request.method || "GET").toUpperCase(), params = request.params || {}, sec = cfg.security
+
+      if (rel == "") {
+        if (method == "GET") return exports.renderForm(cfg, server, exports.validQuery(params.q, sec.maxQueryLength) || "")
+        if (method != "POST") return _text(cfg, "Method not allowed", 405, { Allow: "GET, POST" })
+        var oc = exports.checkOrigin(request, sec)
+        if (!oc.ok) return _text(cfg, "Forbidden", 403)
+        var q = exports.validQuery(params.q, sec.maxQueryLength)
+        if (isUnDef(q)) return exports.renderForm(cfg, server, "", "Please enter a search (up to " + sec.maxQueryLength + " characters).")
+        var tv = exports.verifyToken(sec.secret, params._st, "form", sec.tokenTTL, sec.singleUse ? cfg._used : __)
+        if (tv != "ok") return exports.renderForm(cfg, server, q, "The search form expired. Please submit it again.")
+        return exports.renderResults(cfg, server, q, _selected(cfg, params.sources))
+      }
+
+      if (rel == "@@/token") {
+        if (method != "GET") return _text(cfg, "Method not allowed", 405, { Allow: "GET" })
+        var h = request.header || {}, cors = {}
+        if (isString(h.origin) && h.origin.length) {
+          if (!exports.originAllowed(h.origin, request, sec)) return _text(cfg, "Forbidden", 403)
+          cors = { "Access-Control-Allow-Origin": String(h.origin), "Vary": "Origin" }
+        }
+        return _json(cfg, { token: exports.issueToken(sec.secret, "form"), expiresIn: sec.tokenTTL }, 200, cors)
+      }
+
+      if (rel == "@@/form.js") {
+        if (method != "GET") return _text(cfg, "Method not allowed", 405, { Allow: "GET" })
+        return { data: exports.FORM_JS, mimetype: "application/javascript", status: 200, header: { "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" } }
+      }
+
+      if (rel == "@@/source" || rel == "@@/handoff") {
+        if (method != "POST") return _text(cfg, "Method not allowed", 405, { Allow: "POST" })
+        var oc2 = exports.checkOrigin(request, sec)
+        if (!oc2.ok) return _text(cfg, "Forbidden", 403)
+        var q2 = exports.validQuery(params.q, sec.maxQueryLength)
+        if (isUnDef(q2) || exports.verifyToken(sec.secret, params.rt, "results|" + sha256(q2), sec.resultsTTL) != "ok") return _json(cfg, { error: "expired" }, 403)
+        if (rel == "@@/handoff") {
+          if (!isMap(cfg.minia)) return _text(cfg, "Not found", 404)
+          return _json(cfg, exports.handoff(cfg, q2))
+        }
+        var id = String(params.id || "")
+        if (id != "__wiki" && cfg.sources.filter(s => s.id == id).length == 0 || id == "__wiki" && !isMap(cfg.wiki)) return _json(cfg, { error: "unknown source" }, 404)
+        var res = exports.runSource(cfg, id, q2)
+        return res.status == "busy" ? _json(cfg, res, 503, { "Retry-After": "2" }) : _json(cfg, res)
+      }
+
+      return _text(cfg, "Not found", 404)
+    }
+
+    // JSON API: bearer OAuth (when configured) or the static API token header
+    exports.api = function(request, server, port, uri, identity) {
+      var cfg = global.__GBSEARCH[String(port) + uri], sec = cfg.security
+      var method = String(request.method || "GET").toUpperCase(), params = request.params || {}
+      if (method != "GET" && method != "POST") return _text(cfg, "Method not allowed", 405, { Allow: "GET, POST" })
+      if (isUnDef(identity)) {
+        var t = (request.header || {})["x-openaf-search-token"]
+        if (!isString(cfg.api.tokenHash) || !isString(t) || !exports.equals(sha256(t), cfg.api.tokenHash)) return _text(cfg, "Unauthorized", 401)
+      }
+      var q = exports.validQuery(params.q, sec.maxQueryLength)
+      if (isUnDef(q)) return _json(cfg, { error: "invalid query" }, 400)
+      var ids = _selected(cfg, params.sources), deadline = now() + cfg.api.timeoutMs
+      var started = ids.map(id => exports.startSource(cfg, id, q))
+      var results = started.map((st, i) => exports.finishSource(ids[i], st, Math.min(deadline - now(), isDef(st.src) ? st.src.timeoutMs : 0)))
+      if (results.every(r => r.status == "busy")) return _json(cfg, { error: "busy" }, 503, { "Retry-After": "2" })
+      return _json(cfg, {
+        query: q,
+        sources: results.filter(r => r.id != "__wiki"),
+        wiki: results.filter(r => r.id == "__wiki")[0]
+      })
+    }
+
+    // Normalises the job arguments into the stored configuration
+    exports.config = function(args) {
+      var security = merge({
+        tokenTTL: 900, resultsTTL: 1800, allowedOrigins: [], maxQueryLength: 256, maxConcurrent: 8,
+        singleUse: false, trustForwarded: false
+      }, args.security || {})
+      if (!isString(security.secret) || security.secret.length < 16) {
+        if (isString(security.secret) && security.secret.length > 0) logWarn("oJobSearch | security.secret shorter than 16 characters ignored; using a random per-process secret")
+        security.secret = exports.randomHex(32)
+      }
+      security.allowedOrigins = (isString(security.allowedOrigins) ? security.allowedOrigins.split(",") : security.allowedOrigins).map(_normOrigin).filter(o => o.length)
+
+      var sources = (isArray(args.sources) ? args.sources : []).map((s, i) => {
+        s = merge({ type: "local", path: "", timeoutMs: 8000, params: {} }, s)
+        s.id = String(_$(s.id).default("s" + i)).replace(/[^A-Za-z0-9_.-]/g, "_")
+        if (s.id == "__wiki") throw new Error("oJobSearch | source id '__wiki' is reserved")
+        s.name = String(_$(s.name).default(s.id))
+        if (s.type == "remote") {
+          if (!isString(s.url)) throw new Error("oJobSearch | remote source '" + s.id + "' requires url")
+        } else {
+          if (!isString(s.uri)) throw new Error("oJobSearch | source '" + s.id + "' requires uri")
+          s.uri = "/" + s.uri.replace(/^\/+|\/+$/g, "")
+        }
+        return s
+      })
+      var ids = sources.map(s => s.id)
+      if (ids.some((id, i) => ids.indexOf(id) != i)) throw new Error("oJobSearch | duplicated source ids")
+
+      var wiki = __
+      if (isMap(args.wiki)) {
+        if (!isMap(args.wiki.mcp)) throw new Error("oJobSearch | wiki requires an mcp client map")
+        wiki = merge({ name: "Wiki", tool: "search", limit: 10, timeoutMs: 10000, snippetChars: 300 }, args.wiki)
+      }
+      var minia = __
+      if (isMap(args.minia)) {
+        if (!isString(args.minia.url) || !isString(args.minia.secret) || args.minia.secret.length < 16) {
+          logWarn("oJobSearch | minia requires url and a secret with at least 16 characters; continue-in-chat disabled")
+        } else {
+          minia = merge({ label: "Continue in chat", hint: "Open mini-a with this search as the goal.", ttl: 300 }, args.minia)
+        }
+      }
+      var api = merge({ enabled: false, timeoutMs: 15000 }, args.api || {})
+      if (isString(api.token) && api.token.length) { api.tokenHash = sha256(api.token); delete api.token }
+      api.enabled = api.enabled === true || isDef(args.oauth) || isString(api.tokenHash)
+
+      return {
+        port: Number(args.port), uri: args.uri, title: args.title, placeholder: args.placeholder, logo: args.logo,
+        sources: sources, wiki: wiki, minia: minia, security: security, api: api,
+        pollMs: 1500, pollMax: 10,
+        _sem: new java.util.concurrent.Semaphore(Math.max(1, Number(security.maxConcurrent))),
+        _used: new java.util.concurrent.ConcurrentHashMap()
+      }
+    }
+
+jobs:
+# ---------------------------
+- name : HTTP Search
+  deps :
+  - HTTP Start Server
+  to   : HTTP Service
+  typeArgs:
+    noLog: false
+    shortcut:
+      name  : httpdSearch
+      keyArg: port
+      args  :
+        uri        : uri
+        title      : title
+        placeholder: placeholder
+        logo       : logo
+        sources    : sources
+        wiki       : wiki
+        minia      : minia
+        security   : security
+        api        : api
+        oauth      : oauth
+  help :
+    text   : Provides a federated search page over oJobBrowse mounts, with optional mini-a wiki content search and a signed continue-in-chat handoff. See docs/search.md.
+    expects:
+    - name: port
+      desc: (Number) The HTTP server port (default 8091). Local sources default to this port.
+    - name: uri
+      desc: (String) The search URI (default /search). Sub-routes {uri}/@@/token, {uri}/@@/form.js, {uri}/@@/source, {uri}/@@/handoff and {uri}/api.
+    - name: title
+      desc: (String) Page title (default "Search")
+    - name: placeholder
+      desc: (String) Search box placeholder
+    - name: logo
+      desc: (String) Optional logo URL
+    - name: sources
+      desc: "(Array) Browse sources: {id, name, uri, path, port, params, timeoutMs} for in-process mounts, or {id, name, type: remote, url, browseUri, path, headers, auth, linkURL, params, timeoutMs} for an HTTP Browse API on another server."
+    - name: wiki
+      desc: "(Map) Optional wiki search: {mcp: <$mcp options>, tool: search, limit: 10, args: {}, viewURL: 'https://wiki/{{path}}', name, timeoutMs, snippetChars}"
+    - name: minia
+      desc: "(Map) Optional continue-in-chat: {url: <mini-a web base URL>, secret: <shared with mini-a webhandoffsecret>, label, hint, ttl}"
+    - name: security
+      desc: "(Map) {secret, tokenTTL: 900, resultsTTL: 1800, allowedOrigins: [], maxQueryLength: 256, maxConcurrent: 8, singleUse: false, trustForwarded: false}"
+    - name: api
+      desc: "(Map) JSON API at {uri}/api: {enabled, token, timeoutMs}. Enabled automatically with oauth or token."
+    - name: oauth
+      desc: (Map) Optional OAuth resource server configuration protecting {uri}/api only (see docs/httpd-oauth.md)
+  check:
+    in:
+      port       : toNumber.isNumber.default(8091)
+      uri        : isString.default("/search")
+      title      : isString.default("Search")
+      placeholder: isString.default("Search artifacts, images, packages and docs…")
+      logo       : isString.default(__)
+      sources    : isArray.default([])
+      wiki       : isMap.default(__)
+      minia      : isMap.default(__)
+      security   : isMap.default({})
+      api        : isMap.default({})
+  args :
+    execURI: | #js
+      return require("ojob-search.js").handle(request, server, port, uri)
+  exec : | #js
+    // oJob runs this exec and the chained HTTP Service exec in one scope: keep locals private.
+    ;(function(args) {
+      args.uri = "/" + args.uri.replace(/^\/+|\/+$/g, "")
+      var search = require("ojob-search.js")
+      var cfg = search.config(args)
+      global.__GBSEARCH = global.__GBSEARCH || {}
+      global.__GBSEARCH[String(args.port) + args.uri] = cfg
+
+      // The JSON API gets its own route so OAuth protects only it (longest route prefix wins)
+      var oauthCfg = args.oauth
+      delete args.oauth
+      if (cfg.api.enabled) {
+        var apiUri = args.uri + "/api", port = args.port, uri = args.uri
+        var handler = (req, server, identity) => {
+          try {
+            return search.api(req, server, port, uri, identity)
+          } catch(e) {
+            logErr("oJobSearch | API error: " + String(e))
+            return { data: "", mimetype: "text/plain", status: 500, header: { "Cache-Control": "no-store" } }
+          }
+        }
+        if (isDef(oauthCfg)) {
+          if (!isFunction(ow.server.httpd.oauthResourceServer)) throw new Error("oJobSearch oauth requires an OpenAF build with ow.server.httpd.oauthResourceServer")
+          if (!isMap(oauthCfg)) throw new Error("oJobSearch oauth must be a configuration map")
+          var config = Object.assign({}, oauthCfg), metadataOverride = config.metadataRoute
+          delete config.metadataRoute
+          var oauth = ow.server.httpd.oauthResourceServer(config)
+          try {
+            global.__ojobRegisterOAuth(port, apiUri, oauth, typeof config.audience === "undefined" ? config.resource : config.audience, metadataOverride, handler, false)
+          } catch(e) {
+            oauth.close()
+            throw e
+          }
+        } else {
+          var plain = (req, server) => handler(req, server, __)
+          if (isFunction(global.__ojobPutHttpRoute)) global.__ojobPutHttpRoute(port, apiUri, plain); else global.__ojobRoutes[port][apiUri] = plain
+        }
+      }
+    })(args)

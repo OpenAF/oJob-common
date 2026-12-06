@@ -1540,6 +1540,27 @@ HTTP browser service based on existing types (e.g., ow.server.httpd.browse.files
 
 `options.old: true` also enables the legacy mode for the `files` browser type.
 
+## oJobSearch
+
+### HTTP Search
+
+A federated search page (`oJobSearch.yaml`) over several `HTTP Browse generic` mounts with query enabled, such as files, S3, ECR and CodeArtifact. Mounts can run in-process or be reached through a remote `HTTP Browse API`. Two optional additions:
+- A mini-a wiki content search, through any `$mcp` client.
+- A signed "continue in chat" handoff to mini-a web.
+
+The search form can be embedded in other pages. Posts are protected by an Origin allowlist plus a time-window HMAC token. See [docs/search.md](docs/search.md) and [examples/search](examples/search).
+
+| Argument | Type | Mandatory | Description |
+|----------|------|-----------|-------------|
+| port | Number | No | The HTTP server port (defaults to 8091) |
+| uri | String | No | The search URI (defaults to "/search") |
+| sources | Array | No | Browse sources: `{id, name, uri, path, params, timeoutMs}` or `{type: remote, url, browseUri, linkURL, headers, auth, ...}` |
+| wiki | Map | No | `{mcp: <$mcp options>, tool, limit, args, viewURL, timeoutMs}` |
+| minia | Map | No | `{url, secret, label, ttl}`, matching mini-a `webhandoffsecret`/`webhandofforigins` |
+| security | Map | No | `{secret, tokenTTL, resultsTTL, allowedOrigins, maxQueryLength, maxConcurrent, singleUse, trustForwarded}` |
+| api | Map | No | `{token, timeoutMs}` for `{uri}/api` |
+| oauth | Map | No | OAuth resource server settings that protect only `{uri}/api` |
+
 ## oJobCh
 
 Channel operations for buffering and managing data flow between channels.
