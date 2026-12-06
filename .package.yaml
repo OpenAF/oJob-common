@@ -48,6 +48,7 @@ files:
 - docs/mcp-oauth-benchmark.md
 - docs/mcp-oauth.md
 - docs/mcp-oauth2-proxy.md
+- docs/search.md
 - examples/oauth/Dockerfile
 - examples/oauth/compose.yaml
 - examples/oauth/keycloak/compose.yaml
@@ -58,6 +59,8 @@ files:
 - examples/oauth/minimal.yaml
 - examples/oauth/oauth2-proxy/nginx.conf
 - examples/oauth/oauth2-proxy/oauth2-proxy.cfg
+- examples/search/embed.html
+- examples/search/search.yaml
 - oJobBasics.yaml
 - oJobBrowse.yaml
 - oJobCh.yaml
@@ -80,17 +83,19 @@ files:
 - oJobSQL.yaml
 - oJobSSH.yaml
 - oJobSVN.yaml
+- oJobSearch.yaml
 - oJobTest.yaml
 - oJobWatchDog.yaml
 - oJobXLS.yaml
 - oJobs.yaml
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: 8c4c4f54ea630a5daaf7f713dd052cba9deae98e
+  README.md: 3ca58c9870cfa2c4e398a1316c075f35fd6a7250
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
   docs/mcp-oauth2-proxy.md: 1db6a75f417a35f5272b142eb95f82be1f5d8247
+  docs/search.md: 868947498ba9f647ec670bd08ede5b42fddd5953
   examples/oauth/Dockerfile: c45aab28f0345532e3c013a8ca9bd934b29f13b9
   examples/oauth/compose.yaml: 9ae1bd6a1fd54f5d2e408e009558d5f46d386557
   examples/oauth/keycloak/compose.yaml: 1485e9e29c0029639851dc7aad8da322e61e983e
@@ -101,6 +106,8 @@ filesHash:
   examples/oauth/minimal.yaml: fa0c43ffcedf253a51c05f0d63c92ec6bd39ef53
   examples/oauth/oauth2-proxy/nginx.conf: f4253da54f8e84345610124bdd02634fc4d6ac7b
   examples/oauth/oauth2-proxy/oauth2-proxy.cfg: f107c81709285ff783697bb5c388cd93bba41b67
+  examples/search/embed.html: d0a49f4fe23fe853511f735440e1fdf7b044648e
+  examples/search/search.yaml: 76cf696ba42666e8a1587fc15b04731bfaafcabe
   oJobBasics.yaml: cbabe5043fcddbac9bf78770331cecb2c6ea7e55
   oJobBrowse.yaml: c7f6b1ab3c1ac12acf78b040d16fe1ea9731fd63
   oJobCh.yaml: 405c0dd5d8fe4fa8ceb06e691af1e9f23791687e
@@ -123,6 +130,7 @@ filesHash:
   oJobSQL.yaml: 923f9e6610d505a6c2b694049b88b4e6e37abf04
   oJobSSH.yaml: c2c166607a3508548d615e1f2d60f458c020dcba
   oJobSVN.yaml: 10920575ac4c337fe99448b8a04a0689c2bde77f
+  oJobSearch.yaml: 57a5ed31146abb49227dccb82cf6a1cb494ea214
   oJobTest.yaml: 23282b993e1c6619c9a193c7915259285276250e
   oJobWatchDog.yaml: 86bccd57f19defd2f77eef3cb6a9f587f3c07f9b
   oJobXLS.yaml: 00def6b195d7487989d7aa2c774b584a0e0b01a0
