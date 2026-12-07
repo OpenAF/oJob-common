@@ -90,7 +90,7 @@ files:
 - oJobs.yaml
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: ab896c49f8e1191357b2c29e494993374c8ebc96
+  README.md: c61b9638bdc95005975b570f0e4cfabf10424f0d
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
@@ -119,7 +119,7 @@ filesHash:
   oJobHBS.yaml: ab15b0efd31f95ee770c77dace146035e0781661
   oJobHTTPd.yaml: 3f86706817e4810f42ca59735c7c2bdbf3a71295
   oJobIO.yaml: 18891af0aad39057a19e4f41b15c44ac537c5958
-  oJobMCP.yaml: 85ec9229ac66b7d8628691c55dd9ca92aa416cd4
+  oJobMCP.yaml: 29ffca9d88f7b224c7c85dc8a6f13a76afa9f9c3
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
   oJobNet.yaml: 4413085d38724249587f6a790d7e1952a4d9c138
   oJobOAuth.yaml: 285f5f760ba1b9746163e455d3a8292c0b601e2b

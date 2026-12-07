@@ -999,6 +999,8 @@ todo:
 
 Provides MCP (Model Context Protocol) server functionality for handling requests and executing jobs via HTTP or STDIO transport.
 
+Custom MCP cache hints in HTTP and STDIO require an OpenAF build with `ow.server.mcp.normalizeCacheHints`. Older compatible builds use private, zero-TTL caching for modern results that carry cache hints.
+
 ### HTTP MCP Server
 
 Starts a MCP server that listens for HTTP requests and executes jobs based on the requests.

@@ -15,6 +15,9 @@ jobs:
     ow.loadServer()
     var mcp = ow.server.mcp
     if (!isFunction(mcp.createSkillCatalog)) throw new Error("This OpenAF version does not support MCP skills")
+    if (args.skills.some(source => isMap(source) && isDef(source.s3)) &&
+        (!isFunction(mcp.readSkillBytes) || !isFunction(mcp.parseSkillFrontmatter)))
+      throw new Error("This OpenAF version does not support S3 MCP skills")
     var clients = []
     var closeClients = () => clients.splice(0).forEach(client => {
       try { client.close() } catch (ignore) {}
@@ -358,10 +361,16 @@ jobs:
 
     // Set the caching hints advertised on modern-era discover, list and resources/read results
     ow.loadServer()
-    var _cacheHints = ow.server.mcp.normalizeCacheHints(_$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0), _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
+    var _cacheHints = isFunction(ow.server.mcp.normalizeCacheHints)
+      ? ow.server.mcp.normalizeCacheHints(
+          _$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0),
+          _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
+      : { ttlMs: 0, cacheScope: "private" }
 
     var _skillCatalog
     if (isDef(args.skills) && args.skills.length > 0) {
+      if (!isFunction(ow.server.mcp.withSkills))
+        throw new Error("This OpenAF version does not support HTTP MCP skills")
       var _preparedSkills = $job("Prepare MCP Skills", { modern: args.modern, skills: args.skills })
       if (!isMap(_preparedSkills) || !isMap(_preparedSkills.result))
         throw new Error("Could not prepare MCP skills")
@@ -1298,7 +1307,11 @@ jobs:
 
     // Set the caching hints advertised on modern-era discover, list and resources/read results
     ow.loadServer()
-    var _cacheHints = ow.server.mcp.normalizeCacheHints(_$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0), _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
+    var _cacheHints = isFunction(ow.server.mcp.normalizeCacheHints)
+      ? ow.server.mcp.normalizeCacheHints(
+          _$(args.cachettl).default(getEnv("OJOB_MCP_CACHE_TTL") || 0),
+          _$(args.cachescope).default(getEnv("OJOB_MCP_CACHE_SCOPE") || "private"))
+      : { ttlMs: 0, cacheScope: "private" }
 
     var _skillCatalog
     if (isDef(args.skills) && args.skills.length > 0) {
