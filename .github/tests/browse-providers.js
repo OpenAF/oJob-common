@@ -2,8 +2,12 @@ ow.loadServer();ow.loadTemplate();ow.loadFormat();ow.loadCh()
 new Function('args',io.readFileYAML('oJobHTTPd.yaml').jobs.filter(j=>j.name=='HTTP Start Server')[0].exec)({port:19844,hs:{}})
 var checks=0, clients=0, detailCalls=0, scans=0, repositoryCalls=0, domainCalls=0, prefixes=[]
 function equal(a,b){checks++;if(a!==b)throw new Error('Expected '+b+', got '+a)}
-var yaml=io.readFileYAML('oJobBrowse.yaml'), support={}
-new Function('exports',yaml.code['ojob-browse-contract.js'])(support)
+var yaml=io.readFileYAML('oJobBrowse.yaml')
+require.cache = require.cache || {}
+Object.keys(yaml.code).forEach(name => {
+  require.cache[name] = new Function('require', 'exports', 'module', yaml.code[name])
+})
+var support = require('ojob-browse-contract.js')
 function FakeAWS(){clients++}
 FakeAWS.prototype.ECR_DescribeRepositories=function(){repositoryCalls++;return ['a','b','c'].map(n=>({repositoryName:n}))}
 FakeAWS.prototype.ECR_DescribeImages=function(){detailCalls++;return [{imageDigest:'sha256:'+'a'.repeat(64),imagePushedAt:1711050000,lastRecordedPullTime:1711050000,imageTags:['latest']}]}
@@ -92,18 +96,18 @@ equal(scans,1)
 var legacy=run(ecr,'HTTP Browse - ecr',{port:4,uri:'/legacy',options:{}},true)
 equal(isFunction(legacy.fns.getList),true)
 legacy.templates={};legacy.path=''
-var installedGeneric=io.readFileYAML('/Applications/OpenAF/oJob-common/oJobBrowse.yaml').jobs.filter(j=>j.name=='HTTP Browse generic')[0]
-new Function('args',installedGeneric.exec)(legacy)
+var generic=yaml.jobs.filter(j=>j.name=='HTTP Browse generic')[0]
+new Function('args',generic.exec)(legacy)
 var registered=global.__GBHTTPD['4/legacy']
 equal(registered._fns.getList({uri:'/legacy/',params:{}},registered).isList,true)
 var legacyCA=run(packs+'/AWS/oJobCodeArtifact.yaml','HTTP Browse - codeartifact',{port:6,uri:'/legacyca',path:'',templates:{},options:{}},true)
 legacyCA.templates={}
-new Function('args',installedGeneric.exec)(legacyCA)
+new Function('args',generic.exec)(legacyCA)
 var oldCA=global.__GBHTTPD['6/legacyca']
 equal(oldCA._fns.getList({uri:'/legacyca/',params:{}},oldCA).isList,true)
 var legacyS3=run(s3,'HTTP Browse - s3',{url:'http://example.invalid',bucket:'b',port:7,uri:'/legacys3',path:'',cache:1000,options:{}})
 legacyS3.templates={}
-new Function('args',installedGeneric.exec)(legacyS3)
+new Function('args',generic.exec)(legacyS3)
 var oldS3=global.__GBHTTPD['7/legacys3']
 equal(oldS3._fns.getList({uri:'/legacys3/',params:{}},oldS3).isList,true)
 var site = 'site marker'

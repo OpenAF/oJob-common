@@ -1354,6 +1354,10 @@ Generic HTTP browse service with customizable templates and functions.
 | fns | Map | No | Callbacks: getList, getObj, renderList, renderObj, renderEmpty, init; optional search, validate, getStatus, getFreshness, refresh |
 | options | Map | No | Browse/render options plus optional query, preview, and operations maps described below |
 
+Set `options.searchUri: /search` to show **Search all sources** in the generic
+listing when an oJobSearch mount is available on the same host. Use the mount
+path before any configured HTTP server prefix.
+
 Set `options.old: true` on a browse mount to use the rendering and file handling
 from before PR #77. Markdown renders as a complete page, JSON renders on the
 server, and directory listings use the previous layout and sorting. This mode

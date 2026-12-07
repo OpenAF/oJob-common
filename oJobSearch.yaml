@@ -138,6 +138,15 @@ code:
     }
     var _join = function() { return Array.prototype.slice.call(arguments).filter(p => isDef(p) && String(p).length > 0).join("/").replace(/\/{2,}/g, "/") }
     var _normPath = p => String(_$(p).default("")).replace(/^\/+|\/+$/g, "")
+    var _browseHref = function(base, q, params) {
+      var query = ["q=" + encodeURIComponent(q)]
+      var scope = ["recursive", "wildcards"]
+      scope.forEach(key => {
+        var value = String(params[key])
+        if (value == "0" || value == "1") query.push(key + "=" + value)
+      })
+      return base + "?" + query.join("&")
+    }
 
     var _mapList = function(res, src, base) {
       var fields = isArray(res.fields) ? res.fields : [], key = res.key || fields[0], list = isArray(res.list) ? res.list : []
@@ -178,7 +187,7 @@ code:
       var browseBase = (exports.uriPrefix(port) + "/" + src.uri.replace(/^\/+|\/+$/g, "") + "/" + (path.length ? exports.encPath(path) + "/" : "")).replace(/\/{2,}/g, "/")
       var res = opts._fns.search(req, opts)
       var out = _mapList(res, src, browseBase)
-      out.browseHref = browseBase + "?q=" + encodeURIComponent(q)
+      out.browseHref = _browseHref(browseBase, q, src.params || {})
       return out
     }
 
@@ -199,7 +208,7 @@ code:
       if (!isMap(res) || isDef(res.error)) return { id: src.id, name: src.name, status: "error", message: "Remote search failed" }
       var base = isString(src.linkURL) ? src.linkURL.replace(/\/+$/, "") + "/" + (path.length ? exports.encPath(path) + "/" : "") : __
       var out = _mapList(res, src, isDef(base) ? exports.safeHref(base) : __)
-      if (isDef(base) && isDef(exports.safeHref(base))) out.browseHref = base + "?q=" + encodeURIComponent(q)
+      if (isDef(base) && isDef(exports.safeHref(base))) out.browseHref = _browseHref(base, q, src.params || {})
       return out
     }
 
@@ -308,31 +317,70 @@ code:
     // ---------------------------------------------------------------------------------------------
     // Rendering
     // ---------------------------------------------------------------------------------------------
-    var CSS = [
-      '.markdown-body{--s-fg:#57606a;--s-strong:#24292f;--s-border:#d0d7de;--s-bg:#fff;--s-soft:#f6f8fa;--s-accent:#0969da}',
-      '.markdown-body-dark{--s-fg:#9198a1;--s-strong:#e6edf3;--s-border:#3d444d;--s-bg:#0d1117;--s-soft:#161b22;--s-accent:#4493f8;color-scheme:dark}',
-      '.ojs{max-width:1200px;margin:0 auto;font-family:-apple-system,Calibri,"DejaVu Sans",sans-serif}',
-      '.ojs-head{display:flex;align-items:center;gap:1em;margin:0 0 1em}.ojs-head h2{margin:0;border:0;padding:0;flex:none}.ojs-head img{margin-left:auto}',
-      '.ojs-form{display:flex;gap:.5em;flex:1;margin:0}.ojs-form input[type=search]{flex:1;min-width:0;padding:.45em .6em;border:1px solid var(--s-border);border-radius:6px;background:var(--s-bg);color:var(--s-strong);font:inherit}',
-      '.ojs-form button,.ojs-chat button{padding:.45em .9em;border:1px solid var(--s-border);border-radius:6px;background:var(--s-soft);color:var(--s-strong);font:inherit;cursor:pointer}',
-      '.ojs-form button:hover,.ojs-chat button:hover{border-color:var(--s-accent)}',
-      '.ojs-msg{margin:.5em 0;color:var(--s-fg)}',
-      '.ojs-chips{display:flex;flex-wrap:wrap;gap:.4em;margin:0 0 1em}.ojs-chips label{display:inline-flex;align-items:center;gap:.35em;padding:.15em .6em;border:1px solid var(--s-border);border-radius:999px;font-size:.85em;color:var(--s-fg);cursor:pointer}',
-      '.ojs-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:1.5em}@media(max-width:900px){.ojs-grid{grid-template-columns:1fr}}.ojs-grid.ojs-nowiki{grid-template-columns:1fr}',
-      '.ojs-src{border:1px solid var(--s-border);border-radius:6px;margin:0 0 1em;padding:.6em .8em}.ojs-src[hidden]{display:none}',
-      '.ojs-src h3{display:flex;align-items:center;gap:.6em;margin:0 0 .4em;font-size:1em;border:0}.ojs-src h3 a{margin-left:auto;font-weight:normal;font-size:.85em}',
-      '.ojs-badge{font-size:.75em;font-weight:normal;padding:.05em .5em;border-radius:999px;background:var(--s-soft);color:var(--s-fg);border:1px solid var(--s-border)}',
-      '.ojs-badge[data-state=partial],.ojs-badge[data-state=timeout]{border-color:#bf8700}.ojs-badge[data-state=error]{border-color:#cf222e}',
-      '.ojs-list{list-style:none;margin:0;padding:0}.ojs-list li{padding:.3em 0;border-top:1px solid var(--s-soft);overflow-wrap:anywhere}.ojs-list li:first-child{border-top:0}',
-      '.ojs-meta{display:block;font-size:.8em;color:var(--s-fg)}.ojs-snippet{display:block;font-size:.85em;color:var(--s-fg);margin-top:.15em}',
-      '.ojs-empty{color:var(--s-fg);font-size:.9em}.ojs-note{font-size:.8em;color:var(--s-fg);margin-top:.4em}',
-      '.ojs-chat{margin:1em 0;padding:.8em;border:1px dashed var(--s-border);border-radius:6px;display:flex;align-items:center;gap:1em}.ojs-chat span{color:var(--s-fg);font-size:.9em}'
-    ].join("")
+    var CSS = String.raw`
+      :root {
+        color-scheme: light;
+        --fg: #24292f; --muted: #57606a; --border: #d0d7de; --control: #848d97;
+        --bg: #fff; --soft: #f6f8fa; --link: #0969da; --primary: #0969da; --on-primary: #fff;
+      }
+      :root[data-theme=dark] {
+        color-scheme: dark;
+        --fg: #e6edf3; --muted: #a0a9b5; --border: #30363d; --control: #6e7681;
+        --bg: #0d1117; --soft: #161b22; --link: #58a6ff; --primary: #58a6ff; --on-primary: #0d1117;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root[data-theme=auto] {
+          color-scheme: dark;
+          --fg: #e6edf3; --muted: #a0a9b5; --border: #30363d; --control: #6e7681;
+          --bg: #0d1117; --soft: #161b22; --link: #58a6ff; --primary: #58a6ff; --on-primary: #0d1117;
+        }
+      }
+      *,*::before,*::after { box-sizing: border-box }
+      [hidden] { display: none !important }
+      body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
+      .ojs { max-width: 62rem; margin: auto; padding: 2rem clamp(1rem, 4vw, 2.5rem) 3rem }
+      .ojs-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .85rem }
+      .ojs-head h1 { margin: 0; font-size: 1.5rem; line-height: 1.25; overflow-wrap: anywhere }
+      .ojs-head img { max-width: 8rem; height: auto; max-height: 2rem; object-fit: contain }
+      .ojs-form { display: flex; gap: .5rem; margin: 0 }
+      .ojs-form input[type=search] { flex: 1; min-width: 0; padding: .5rem .75rem; border: 1px solid var(--control); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit }
+      .ojs-form input::placeholder { color: var(--muted); opacity: 1 }
+      button { padding: .45rem .75rem; border: 1px solid var(--control); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; cursor: pointer }
+      button:hover { background: var(--soft) }
+      button:disabled { opacity: .6; cursor: default }
+      .ojs-form button { min-height: 44px; background: var(--primary); border-color: var(--primary); color: var(--on-primary); font-weight: 600 }
+      .ojs-form button:hover { text-decoration: underline }
+      :focus-visible { outline: 2px solid var(--link); outline-offset: 3px }
+      a { color: var(--link); text-underline-offset: .15em }
+      .ojs-msg,.ojs-status,.ojs-note,.ojs-meta { color: var(--muted); font-size: .875rem }
+      .ojs-msg,.ojs-status { margin: .75rem 0 }
+      .ojs-tabs { display: flex; flex-wrap: wrap; gap: .4rem; margin: .75rem 0 }
+      .ojs-tabs button { font-size: .875rem; min-height: 36px }
+      .ojs-tabs button[aria-pressed=true] { border-color: var(--link); background: var(--soft); color: var(--link); font-weight: 600 }
+      .ojs-src { padding: .75rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere }
+      .ojs-src-head { display: flex; flex-wrap: wrap; gap: .3rem .8rem; justify-content: space-between; align-items: baseline }
+      .ojs-src h2 { margin: 0; font-size: 1rem }
+      .ojs-src-head a,.ojs-more,.ojs-retry { font-size: .875rem }
+      .ojs-list { list-style: none; margin: .15rem 0 0; padding: 0 }
+      .ojs-list li { padding: .3rem 0 }
+      .ojs-list li + li { border-top: 1px solid var(--soft) }
+      .ojs-label { font-weight: 550 }
+      .ojs-meta,.ojs-snippet { display: block }
+      .ojs-snippet { font-size: .9rem }
+      .ojs-note { margin: .2rem 0 }
+      .ojs-more,.ojs-retry { margin-top: .4rem }
+      .ojs-chat { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .75rem; margin-top: 1rem }
+      @media (max-width: 38rem) { .ojs { padding-top: 1rem } .ojs-tabs button { min-height: 44px } }
+    `
 
-    var _page = function(cfg, server, html, script) {
-      ow.loadTemplate()
-      var md = "<style>" + CSS + "</style>\n" + html + (isDef(script) ? "\n<script>" + script + "</script>" : "") + "\n"
-      var reply = server.replyOKHTML(String(ow.template.parseMD2HTML(md, true)))
+    var _page = function(cfg, server, html, client) {
+      var theme = __flags.MD_DARKMODE == "auto" ? "auto" : (__flags.MD_DARKMODE == "true" ? "dark" : "light")
+      var base = exports.base(cfg)
+      var page = '<!doctype html><html lang="en" data-theme="' + theme + '"><head><meta charset="utf-8">' +
+        '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + exports.esc(cfg.title) +
+        '</title><style>' + CSS + '</style><script src="' + exports.esc(base.replace(/\/$/, "")) + '/@@/client.js" defer></script></head><body>' +
+        html + '<script type="application/json" id="ojs-config">' + _jsonForScript(client) + '</script></body></html>'
+      var reply = server.replyOKHTML(String(page))
       reply.header = Object.assign({}, reply.header, exports.headers(cfg))
       return reply
     }
@@ -344,79 +392,525 @@ code:
         "Content-Security-Policy": "frame-ancestors 'self'" + (cfg.security.allowedOrigins.length ? " " + cfg.security.allowedOrigins.join(" ") : "")
       }
     }
-    var _logo = cfg => isString(cfg.logo) && cfg.logo.length ? '<img src="' + exports.esc(cfg.logo) + '" alt="" height="32">' : ""
-    var _form = function(cfg, base, q, token) {
-      return '<form class="ojs-form" method="POST" action="' + exports.esc(base) + '" data-ojob-search>' +
-        '<input type="search" name="q" value="' + exports.esc(q) + '" maxlength="' + cfg.security.maxQueryLength + '" placeholder="' + exports.esc(cfg.placeholder) + '" aria-label="Search" required autofocus>' +
-        '<input type="hidden" name="_st" value="' + exports.esc(token) + '">' +
-        '<button type="submit">Search</button></form>'
+    exports.base = cfg => (exports.uriPrefix(cfg.port) + "/" + cfg.uri.replace(/^\/+|\/+$/g, "")).replace(/\/{2,}/g, "/")
+    var _descriptors = function(cfg, selected) {
+      var sources = cfg.sources.map(s => ({ id: s.id, name: s.name, paths: true }))
+      if (isMap(cfg.wiki)) sources.push({ id: "__wiki", name: cfg.wiki.name, paths: false })
+      return isArray(selected) ? sources.filter(s => selected.indexOf(s.id) >= 0) : sources
     }
-    exports.base = (cfg) => (exports.uriPrefix(cfg.port) + "/" + cfg.uri.replace(/^\/+|\/+$/g, "")).replace(/\/{2,}/g, "/")
-
-    exports.renderForm = function(cfg, server, q, message) {
-      var base = exports.base(cfg)
-      var html = '<div class="ojs"><div class="ojs-head"><h2>' + exports.esc(cfg.title) + '</h2>' + _form(cfg, base, q || "", exports.issueToken(cfg.security.secret, "form")) + _logo(cfg) + '</div>' +
-        (isString(message) ? '<p class="ojs-msg">' + exports.esc(message) + '</p>' : "") + '</div>'
-      return _page(cfg, server, html)
-    }
-
-    exports.renderResults = function(cfg, server, q, selected) {
-      var base = exports.base(cfg), sources = cfg.sources.filter(s => selected.indexOf(s.id) >= 0)
-      var withWiki = isMap(cfg.wiki) && selected.indexOf("__wiki") >= 0
-      var html = '<div class="ojs"><div class="ojs-head"><h2>' + exports.esc(cfg.title) + '</h2>' + _form(cfg, base, q, exports.issueToken(cfg.security.secret, "form")) + _logo(cfg) + '</div>'
-      var all = sources.map(s => ({ id: s.id, name: s.name }))
-      if (withWiki) all.push({ id: "__wiki", name: cfg.wiki.name })
-      if (all.length > 1) html += '<div class="ojs-chips" role="group" aria-label="Sources">' + all.map(s => '<label><input type="checkbox" data-src="' + exports.esc(s.id) + '" checked> ' + exports.esc(s.name) + '</label>').join("") + '</div>'
-      var section = s => '<section class="ojs-src" data-src="' + exports.esc(s.id) + '" aria-live="polite"><h3><span>' + exports.esc(s.name) + '</span><span class="ojs-badge" data-state="pending">searching…</span></h3><div class="ojs-body"><span class="ojs-empty">Searching…</span></div></section>'
-      html += '<div class="ojs-grid' + (withWiki ? '' : ' ojs-nowiki') + '"><div class="ojs-main">' + sources.map(section).join("") + '</div>'
-      if (withWiki) html += '<aside class="ojs-wiki">' + section({ id: "__wiki", name: cfg.wiki.name }) + '</aside>'
-      html += '</div>'
-      var hand
+    var _render = function(cfg, server, q, message, initial) {
+      var base = exports.base(cfg), prefix = exports.uriPrefix(cfg.port), logo = cfg.logo
+      if (isString(logo) && logo.startsWith("/") && !logo.startsWith("//")) logo = _join(prefix + "/", logo)
+      var html = '<main class="ojs"><header class="ojs-head"><h1>' + exports.esc(cfg.title) + '</h1>' +
+        (isString(logo) && logo.length ? '<img src="' + exports.esc(logo) + '" alt="">' : "") + '</header>' +
+        '<form class="ojs-form" method="POST" action="' + exports.esc(base) + '" role="search" data-ojob-search>' +
+        '<input type="search" name="q" value="' + exports.esc(q) + '" maxlength="' + cfg.security.maxQueryLength +
+        '" placeholder="' + exports.esc(cfg.placeholder) + '" aria-label="Search all sources" required>' +
+        '<input type="hidden" name="_st" value="' + exports.esc(exports.issueToken(cfg.security.secret, "form")) + '">' +
+        '<button type="submit">Search</button></form>' +
+        '<p class="ojs-msg" role="alert"' + (isString(message) ? '>' + exports.esc(message) : ' hidden>') + '</p>' +
+        '<p class="ojs-status" role="status" hidden></p><div class="ojs-tabs" role="group" aria-label="Results by source" hidden></div>' +
+        '<div class="ojs-results"></div>'
       if (isMap(cfg.minia)) {
-        hand = exports.handoff(cfg, q)
-        html += '<div class="ojs-chat"><form id="ojs-handoff" method="POST" action="' + exports.esc(hand.action) + '" target="_blank" rel="noopener">' +
-          Object.keys(hand.fields).map(k => '<input type="hidden" name="' + k + '" value="' + exports.esc(hand.fields[k]) + '">').join("") +
-          '<button type="submit">' + exports.esc(cfg.minia.label) + '</button></form><span>' + exports.esc(cfg.minia.hint) + '</span></div>'
+        var hand = isDef(initial) ? initial.handoff : __
+        html += '<div class="ojs-chat"' + (isDef(hand) ? '' : ' hidden') + '><form id="ojs-handoff" method="POST"' +
+          (isDef(hand) ? ' action="' + exports.esc(hand.action) + '"' : '') + ' target="_blank" rel="noopener">' +
+          ["prompt", "ts", "nonce", "sig"].map(k => '<input type="hidden" name="' + k + '" value="' +
+            exports.esc(isDef(hand) ? hand.fields[k] : "") + '">').join("") +
+          '<button type="submit">' + exports.esc(cfg.minia.label) + '</button></form>' +
+          '<span class="ojs-note">' + exports.esc(cfg.minia.hint) + '</span></div>'
       }
-      html += '</div>'
-      var client = {
-        base: base, q: q, rt: exports.issueToken(cfg.security.secret, "results|" + sha256(q)),
-        ids: all.map(s => s.id), pollMs: cfg.pollMs, pollMax: cfg.pollMax,
-        handoffRefreshMs: isMap(cfg.minia) ? Math.max(15, Math.floor(cfg.minia.ttl / 2)) * 1000 : 0
-      }
-      return _page(cfg, server, html, "var OJS=" + _jsonForScript(client) + ";\n" + exports.CLIENT_JS)
+      html += '</main>'
+      return _page(cfg, server, html, {
+        base: base, initial: initial, pollMs: cfg.pollMs, pollMax: cfg.pollMax,
+        handoffTTL: isMap(cfg.minia) ? cfg.minia.ttl : 0
+      })
     }
+    exports.renderForm = (cfg, server, q, message) => _render(cfg, server, q || "", message)
+    var _start = function(cfg, q, selected) {
+      return {
+        q: q, sources: _descriptors(cfg, selected),
+        rt: exports.issueToken(cfg.security.secret, "results|" + sha256(q)),
+        handoff: isMap(cfg.minia) ? exports.handoff(cfg, q) : __
+      }
+    }
+    exports.renderResults = (cfg, server, q, selected) => _render(cfg, server, q, __, _start(cfg, q, selected))
 
-    // Client-side renderer: builds DOM with textContent only (no HTML injection)
-    exports.CLIENT_JS = [
-      '(function(C){',
-      'function post(p,d){return fetch(C.base+"/@@/"+p,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams(d)}).then(function(r){if(!r.ok)throw new Error("HTTP "+r.status);return r.json()})}',
-      'function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}',
-      'function link(h,x){if(!h)return el("span",null,x);var a=el("a",null,x);a.href=h;return a}',
-      'function sec(id){return document.querySelector(\'.ojs-src[data-src="\'+CSS.escape(id)+\'"]\')}',
-      'function badge(s,st,x){var b=s.querySelector(".ojs-badge");b.dataset.state=st;b.textContent=x}',
-      'function render(id,r){var s=sec(id);if(!s)return;var body=s.querySelector(".ojs-body");body.textContent="";',
-      ' var old=s.querySelector("h3 a");if(old)old.remove();',
-      ' if(r.status!=="ok"){badge(s,r.status==="timeout"?"timeout":"error",r.status==="timeout"?"timed out":(r.status==="unsupported"?"n/a":"error"));body.appendChild(el("span","ojs-empty",r.message||"Unavailable"));return}',
-      ' var i=r.info||{},n=(r.rows||[]).length;',
-      ' badge(s,i.refreshing?"pending":(i.complete?"complete":"partial"),(i.total>n?n+" of "+i.total:String(n))+(i.refreshing?" · searching…":(i.complete?"":" · partial")));',
-      ' if(r.browseHref){var a=link(r.browseHref,"open ↗");s.querySelector("h3").appendChild(a)}',
-      ' if(!n){body.appendChild(el("span","ojs-empty",i.refreshing?"Searching…":"No matches"))}',
-      ' else{var ul=el("ul","ojs-list");r.rows.forEach(function(row){var li=el("li");li.appendChild(link(row.href,row.label+(row.dir?"/":"")));',
-      '  if(row.tag){li.appendChild(document.createTextNode(" "));li.appendChild(el("span","ojs-badge",row.tag))}',
-      '  if(row.meta&&row.meta.length)li.appendChild(el("span","ojs-meta",row.meta.map(function(m){return m.name+": "+m.value}).join(" · ")));',
-      '  if(row.snippet)li.appendChild(el("span","ojs-snippet",row.snippet));ul.appendChild(li)});body.appendChild(ul)}',
-      ' if(i.message)body.appendChild(el("div","ojs-note",i.message))}',
-      'function load(id,n){post("source",{id:id,q:C.q,rt:C.rt}).then(function(r){render(id,r);if(r.info&&r.info.refreshing&&n<C.pollMax)setTimeout(function(){load(id,n+1)},C.pollMs)}).catch(function(e){if(e.message==="HTTP 503"&&n<C.pollMax){setTimeout(function(){load(id,n+1)},2000);return}render(id,{status:"error",message:e.message==="HTTP 403"?"This search expired; please search again":"Search failed ("+e.message+")"})})}',
-      'C.ids.forEach(function(id){load(id,0)});',
-      'var KEY="ojs-hidden:"+C.base,hidden={};try{hidden=JSON.parse(localStorage.getItem(KEY)||"{}")}catch(e){}',
-      'document.querySelectorAll(".ojs-chips input[data-src]").forEach(function(cb){var id=cb.dataset.src,s=sec(id);if(hidden[id]){cb.checked=false;if(s)s.hidden=true}',
-      ' cb.addEventListener("change",function(){if(s)s.hidden=!cb.checked;if(cb.checked)delete hidden[id];else hidden[id]=1;try{localStorage.setItem(KEY,JSON.stringify(hidden))}catch(e){}})});',
-      'var hf=document.getElementById("ojs-handoff");',
-      'function refresh(){post("handoff",{q:C.q,rt:C.rt}).then(function(h){hf.action=h.action;Object.keys(h.fields).forEach(function(k){var i=hf.querySelector(\'input[name="\'+k+\'"]\');if(i)i.value=h.fields[k]})}).catch(function(){})}',
-      'if(hf&&C.handoffRefreshMs>0){setInterval(refresh,C.handoffRefreshMs);hf.addEventListener("submit",function(){setTimeout(refresh,200)})}',
-      '})(OJS);'
-    ].join("\n")
+    // Serve one client for the first-party GET page and the native/embedded POST response.
+    exports.CLIENT_JS = String.raw`
+    (() => {
+      const config = JSON.parse(document.getElementById("ojs-config").textContent)
+      const form = document.querySelector(".ojs-form")
+      const input = form.elements.q
+      const token = form.elements._st
+      const alert = document.querySelector(".ojs-msg")
+      const status = document.querySelector(".ojs-status")
+      const filters = document.querySelector(".ojs-tabs")
+      const results = document.querySelector(".ojs-results")
+      const handoff = document.getElementById("ojs-handoff")
+      const endpoints = config.base.replace(/\/$/, "") + "/@@/"
+      const storageKey = "ojs-history:" + config.base
+      const pageSize = 5
+      const historyLimit = 8
+      const recent = new Map()
+      let session = []
+      let active, startController, handoffTimer
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) || "[]")
+        if (Array.isArray(saved)) session = saved.filter(entry => entry && typeof entry.id === "string" &&
+          typeof entry.q === "string" && Array.isArray(entry.expanded) && Number.isFinite(entry.y)).slice(0, historyLimit)
+      } catch (error) {}
+      history.scrollRestoration = "manual"
+
+      const element = (tag, className, text) => {
+        const node = document.createElement(tag)
+        if (className) node.className = className
+        if (text) node.textContent = text
+        return node
+      }
+
+      const button = (className, text) => {
+        const node = element("button", className, text)
+        node.type = "button"
+        return node
+      }
+
+      const showAlert = text => {
+        alert.textContent = text
+        alert.hidden = !text
+      }
+
+      const safeLink = href => {
+        if (typeof href !== "string") return ""
+        try {
+          const url = new URL(href, location.href)
+          if (url.protocol !== "http:" && url.protocol !== "https:") return ""
+          if (/^https?:\/\//i.test(href) || (href.startsWith("/") && url.origin === location.origin)) return url.href
+        } catch (error) {}
+        return ""
+      }
+
+      async function request(route, signal, data) {
+        const options = { credentials: "same-origin", cache: "no-store", signal }
+        if (data) {
+          options.method = "POST"
+          options.body = new URLSearchParams(data)
+        }
+        const response = await fetch(endpoints + route, options)
+        const payload = (response.headers.get("Content-Type") || "").includes("application/json") ? await response.json() : {}
+        if (!response.ok) throw Object.assign(new Error("Search request failed"), { status: response.status, code: payload.error })
+        return payload
+      }
+
+      async function authorize(query, signal) {
+        let start
+        try {
+          start = await request("start", signal, { q: query, _st: token.value })
+        } catch (error) {
+          if (error.code !== "form-token") throw error
+          token.value = (await request("token", signal)).token
+          start = await request("start", signal, { q: query, _st: token.value })
+        }
+        token.value = start.token
+        return start
+      }
+
+      function remember(state) {
+        if (!state || !state.id) return
+        const saved = { id: state.id, q: state.q, view: state.view, expanded: Array.from(state.expanded), y: state.y }
+        session = [saved].concat(session.filter(entry => entry.id !== state.id)).slice(0, historyLimit)
+        try { sessionStorage.setItem(storageKey, JSON.stringify(session)) } catch (error) {}
+      }
+
+      function captureScroll() {
+        if (active && !active.restoring) active.y = window.scrollY
+        remember(active)
+      }
+
+      function clear() {
+        active?.controller.abort()
+        startController?.abort()
+        clearTimeout(handoffTimer)
+        form.removeAttribute("aria-busy")
+        active = undefined
+        status.hidden = true
+        filters.hidden = true
+        filters.replaceChildren()
+        results.replaceChildren()
+        if (handoff) handoff.parentElement.hidden = true
+      }
+
+      function restoreScroll(state) {
+        if (!state.restoring || state !== active) return
+        const available = document.documentElement.scrollHeight - window.innerHeight
+        if (state.pending.size && available < state.y) return
+        window.scrollTo(0, state.y)
+        state.restoring = false
+      }
+
+      function updateStatus(state) {
+        const pending = state.pending.size
+        let withMatches = 0, answered = 0
+        for (const result of state.matches.values()) {
+          if (result.rows?.length) withMatches++
+          if (result.status === "ok") answered++
+        }
+        const text = pending ? "Searching " + pending + (pending === 1 ? " source…" : " sources…") :
+          (withMatches ? "Matches in " + withMatches + (withMatches === 1 ? " source" : " sources") :
+            (answered ? "No matches in the sources that responded" :
+              (state.sources.length ? "No sources returned results" : "No search sources configured")))
+        if (status.textContent !== text) status.textContent = text
+        status.hidden = false
+      }
+
+      function selectView(state, view) {
+        state.view = view
+        for (const [id, filter] of state.filters) filter.setAttribute("aria-pressed", String(id === view))
+        for (const [id, nodes] of state.sections) {
+          nodes.section.hidden = view !== null && view !== id
+          renderRows(state, id)
+        }
+        remember(state)
+      }
+
+      function makeSection(state, source, index) {
+        const section = element("section", "ojs-src")
+        section.hidden = state.view !== null && state.view !== source.id
+        const header = element("div", "ojs-src-head")
+        const heading = element("h2", "", source.name)
+        heading.id = "ojs-source-" + index
+        heading.tabIndex = -1
+        section.setAttribute("aria-labelledby", heading.id)
+        const browse = element("a", "", "View in " + source.name)
+        browse.hidden = true
+        header.append(heading, browse)
+        const note = element("p", "ojs-note")
+        const list = element("ul", "ojs-list")
+        const more = button("ojs-more", "Show all")
+        more.setAttribute("aria-expanded", "false")
+        list.id = heading.id + "-results"
+        more.setAttribute("aria-controls", list.id)
+        more.addEventListener("click", () => {
+          const wasExpanded = state.expanded.has(source.id)
+          if (wasExpanded) state.expanded.delete(source.id)
+          else state.expanded.add(source.id)
+          renderRows(state, source.id)
+          if (!wasExpanded) list.children[pageSize]?.querySelector("a")?.focus()
+          remember(state)
+        })
+        const retry = button("ojs-retry", "Retry " + source.name)
+        retry.hidden = true
+        retry.addEventListener("click", () => {
+          heading.focus({ preventScroll: true })
+          state.pending.add(source.id)
+          render(state, source.id)
+          load(state, source.id, true)
+        })
+        section.append(header, note, list, more, retry)
+        state.sections.set(source.id, { section, browse, note, list, more, retry, paths: source.paths, rows: new Map() })
+        results.append(section)
+      }
+
+      function mount(state, restoring) {
+        active = state
+        state.controller = new AbortController()
+        state.sections = new Map()
+        state.filters = new Map()
+        state.restoring = restoring
+        input.value = state.q
+        showAlert("")
+        if (state.sources.length > 1) {
+          const views = [{ id: null, name: "All sources" }].concat(state.sources)
+          for (const source of views) {
+            const filter = button("", source.name)
+            filter.setAttribute("aria-pressed", String(source.id === state.view))
+            filter.addEventListener("click", () => selectView(state, source.id))
+            state.filters.set(source.id, filter)
+            filters.append(filter)
+          }
+          filters.hidden = false
+        }
+        state.sources.forEach((source, index) => makeSection(state, source, index))
+        remember(state)
+        state.sources.forEach(source => render(state, source.id))
+        updateStatus(state)
+        updateHandoff(state, state.handoff)
+        scheduleHandoff(state)
+        for (const id of state.pending) load(state, id)
+        if (restoring) restoreScroll(state)
+        else window.scrollTo(0, 0)
+      }
+
+      function renderRows(state, id) {
+        const nodes = state.sections.get(id)
+        const rows = state.matches.get(id)?.rows || []
+        const expanded = state.expanded.has(id)
+        const limit = state.view !== null && state.view !== id ? 0 : (state.view === null && !expanded ? pageSize : rows.length)
+        const next = new Map(), duplicates = new Map()
+        const focused = document.activeElement
+        rows.slice(0, limit).forEach((row, index) => {
+          const href = safeLink(row.href)
+          const identity = JSON.stringify([href, row.label, row.dir])
+          const occurrence = duplicates.get(identity) || 0
+          duplicates.set(identity, occurrence + 1)
+          const key = identity + ":" + occurrence
+          let entry = nodes.rows.get(key)
+          if (!entry) {
+            const item = element("li")
+            const parts = nodes.paths ? row.label.split("/") : [row.label]
+            const name = parts.pop() + (row.dir ? "/" : "")
+            const label = element(href ? "a" : "span", "ojs-label", name)
+            if (href) label.href = href
+            entry = { item, meta: element("span", "ojs-meta"), snippet: element("span", "ojs-snippet") }
+            item.append(label, entry.meta, entry.snippet)
+            entry.path = parts.join("/")
+          }
+          const meta = [entry.path, row.tag].concat((row.meta || []).map(field => field.name + ": " + field.value)).filter(Boolean).join(" · ")
+          if (entry.meta.textContent !== meta) entry.meta.textContent = meta
+          if (entry.snippet.textContent !== (row.snippet || "")) entry.snippet.textContent = row.snippet || ""
+          entry.meta.hidden = !meta
+          entry.snippet.hidden = !row.snippet
+          next.set(key, entry)
+          const current = nodes.list.children[index]
+          if (entry.item !== current) nodes.list.insertBefore(entry.item, current || null)
+        })
+        for (const [key, entry] of nodes.rows) {
+          if (!next.has(key)) {
+            if (entry.item.contains(focused)) nodes.section.querySelector("h2").focus({ preventScroll: true })
+            entry.item.remove()
+          }
+        }
+        if (focused && nodes.list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true })
+        nodes.rows = next
+        const canExpand = rows.length > pageSize && state.view === null
+        if (!canExpand && document.activeElement === nodes.more) nodes.section.querySelector("h2").focus({ preventScroll: true })
+        nodes.more.hidden = !canExpand
+        nodes.more.setAttribute("aria-expanded", String(expanded))
+        nodes.more.textContent = expanded ? "Show fewer" : "Show all " + rows.length + " matches"
+      }
+
+      function render(state, id) {
+        const nodes = state.sections.get(id)
+        const result = state.matches.get(id)
+        const pending = state.pending.has(id)
+        const length = result?.rows?.length || 0
+        const info = result?.info || {}
+        const incomplete = !info.complete || info.refreshing
+        const count = info.total > length ? length + " of " + info.total + " matches" : length + (length === 1 ? " match" : " matches")
+        const href = safeLink(result?.browseHref)
+        nodes.browse.hidden = !href
+        if (href && nodes.browse.href !== href) nodes.browse.href = href
+        let text
+        if (pending) text = length ? count + " · Searching…" : "Searching…"
+        else if (result?.status === "timeout") text = "Source timed out"
+        else if (result?.status === "expired") text = "Search expired"
+        else if (result?.status !== "ok") text = "Source unavailable"
+        else if (incomplete) text = (length ? count + " · " : "") + "Partial results"
+        else text = length ? count : "No matches"
+        if (!pending && !info.refreshing && info.message) text += " · " + info.message
+        if (nodes.note.textContent !== text) nodes.note.textContent = text
+        nodes.retry.hidden = pending || (result?.status === "ok" && !incomplete) || result?.status === "unsupported"
+        renderRows(state, id)
+        updateStatus(state)
+        restoreScroll(state)
+      }
+
+      async function load(state, id, retry) {
+        const signal = state.controller.signal
+        let result, n = 0, renewed = false
+        while (!signal.aborted) {
+          try {
+            result = await request("source", signal, { id, q: state.q, rt: state.rt })
+          } catch (error) {
+            if (signal.aborted) return
+            if (error.code === "expired" && retry && !renewed) {
+              renewed = true
+              try {
+                const start = await authorize(state.q, signal)
+                if (signal.aborted) return
+                state.rt = start.rt
+                updateHandoff(state, start.handoff)
+                scheduleHandoff(state)
+                continue
+              } catch (startError) {
+                if (signal.aborted) return
+              }
+            }
+            if (error.status === 503 && n++ < config.pollMax) {
+              await delay(2000, signal)
+              continue
+            }
+            result = Object.assign({}, state.matches.get(id), { status: error.code === "expired" ? "expired" : "error" })
+          }
+          if (signal.aborted) return
+          state.matches.set(id, result)
+          const poll = result.status === "ok" && result.info?.refreshing && n++ < config.pollMax
+          if (!poll) state.pending.delete(id)
+          render(state, id)
+          if (!poll) return
+          await delay(config.pollMs, signal)
+        }
+      }
+
+      function delay(ms, signal) {
+        return new Promise(resolve => {
+          const end = () => {
+            clearTimeout(timer)
+            signal.removeEventListener("abort", end)
+            resolve()
+          }
+          const timer = setTimeout(end, ms)
+          signal.addEventListener("abort", end, { once: true })
+        })
+      }
+
+      function updateHandoff(state, data) {
+        if (!handoff || state !== active || !data) return
+        state.handoff = data
+        state.handoffUsed = false
+        handoff.action = data.action
+        for (const key of ["prompt", "ts", "nonce", "sig"]) handoff.elements[key].value = data.fields[key]
+        handoff.parentElement.hidden = false
+      }
+
+      async function refreshHandoff(state) {
+        const signal = state.controller.signal
+        try {
+          const data = await request("handoff", signal, { q: state.q, rt: state.rt })
+          if (signal.aborted) return false
+          updateHandoff(state, data)
+          return true
+        } catch (error) {
+          if (signal.aborted || error.code !== "expired") return false
+          try {
+            const start = await authorize(state.q, signal)
+            if (signal.aborted) return false
+            state.rt = start.rt
+            updateHandoff(state, start.handoff)
+            return true
+          } catch (startError) { return false }
+        }
+      }
+
+      function scheduleHandoff(state) {
+        clearTimeout(handoffTimer)
+        if (!handoff || !config.handoffTTL || state !== active) return
+        handoffTimer = setTimeout(async () => {
+          if (!document.hidden) await refreshHandoff(state)
+          if (state === active) scheduleHandoff(state)
+        }, Math.max(1000, config.handoffTTL * 500))
+      }
+
+      function buildState(start, saved) {
+        const id = saved?.id
+        const view = saved?.view
+        return Object.assign(start, {
+          id, view: start.sources.some(source => source.id === view) ? view : null,
+          expanded: new Set(saved?.expanded || []), y: saved?.y || 0, matches: new Map(),
+          pending: new Set(start.sources.map(source => source.id))
+        })
+      }
+
+      async function startSearch(query, saved) {
+        startController?.abort()
+        active?.controller.abort()
+        const controller = new AbortController()
+        const signal = controller.signal
+        startController = controller
+        showAlert("")
+        form.setAttribute("aria-busy", "true")
+        status.textContent = "Starting search…"
+        status.hidden = false
+        try {
+          const start = await authorize(query, signal)
+          if (signal.aborted) return
+          if (!saved) {
+            captureScroll()
+            const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), value => value.toString(16).padStart(8, "0")).join("")
+            saved = { id }
+            history.pushState({ ojs: id }, "", config.base)
+          }
+          clear()
+          const state = buildState(start, saved)
+          recent.delete(state.id)
+          recent.set(state.id, state)
+          if (recent.size > historyLimit) recent.delete(recent.keys().next().value)
+          mount(state, Boolean(saved.y))
+        } catch (error) {
+          if (signal.aborted) return
+          showAlert(error.code === "query" ? "Enter a valid search query." : "Could not start the search. Try again.")
+          if (active) {
+            active.controller = new AbortController()
+            for (const id of active.pending) load(active, id)
+            scheduleHandoff(active)
+            updateStatus(active)
+          } else status.hidden = true
+        } finally {
+          if (controller === startController) form.removeAttribute("aria-busy")
+        }
+      }
+
+      function restoreHistory() {
+        const id = history.state?.ojs
+        if (id && active?.id === id) return
+        captureScroll()
+        clear()
+        const state = recent.get(id)
+        const saved = session.find(entry => entry.id === id)
+        if (state) mount(state, true)
+        else if (saved) {
+          input.value = saved.q
+          startSearch(saved.q, saved)
+        } else if (config.initial) mount(buildState(config.initial), false)
+        else {
+          input.value = input.defaultValue
+          showAlert("")
+          window.scrollTo(0, 0)
+        }
+      }
+
+      form.addEventListener("submit", event => {
+        event.preventDefault()
+        startSearch(input.value)
+      })
+      window.addEventListener("popstate", restoreHistory)
+      window.addEventListener("pagehide", () => {
+        captureScroll()
+        active?.controller.abort()
+        startController?.abort()
+        clearTimeout(handoffTimer)
+      })
+      window.addEventListener("pageshow", event => {
+        if (!event.persisted || !active) return
+        active.controller = new AbortController()
+        active.restoring = true
+        restoreScroll(active)
+        for (const id of active.pending) load(active, id)
+        scheduleHandoff(active)
+      })
+      for (const event of ["pointerdown", "wheel", "touchstart", "keydown"]) {
+        window.addEventListener(event, () => { if (active) active.restoring = false }, { passive: true })
+      }
+      if (handoff) handoff.addEventListener("submit", event => {
+        const state = active
+        if (!state?.handoff || state.handoffUsed ||
+            Date.now() / 1000 - Number(handoff.elements.ts.value) >= config.handoffTTL - 1) {
+          event.preventDefault()
+          if (state) refreshHandoff(state).then(ready => {
+            if (state === active) showAlert(ready ? "Chat is ready. Select the button again." : "Could not open chat. Try again.")
+          })
+          return
+        }
+        state.handoffUsed = true
+        setTimeout(() => {
+          if (state === active) refreshHandoff(state)
+        }, 0)
+      })
+
+      if (history.state?.ojs) restoreHistory()
+      else if (config.initial) mount(buildState(config.initial), false)
+    })()
+    `
 
     // Embeddable helper: fetches a fresh token right before submitting any form[data-ojob-search]
     exports.FORM_JS = [
@@ -474,6 +968,24 @@ code:
       if (rel == "@@/form.js") {
         if (method != "GET") return _text(cfg, "Method not allowed", 405, { Allow: "GET" })
         return { data: exports.FORM_JS, mimetype: "application/javascript", status: 200, header: { "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" } }
+      }
+
+      if (rel == "@@/client.js") {
+        if (method != "GET") return _text(cfg, "Method not allowed", 405, { Allow: "GET" })
+        return { data: String(exports.CLIENT_JS), mimetype: "application/javascript", status: 200,
+          header: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }
+      }
+
+      if (rel == "@@/start") {
+        if (method != "POST") return _text(cfg, "Method not allowed", 405, { Allow: "POST" })
+        if (!exports.checkOrigin(request, sec).ok) return _text(cfg, "Forbidden", 403)
+        var q = exports.validQuery(params.q, sec.maxQueryLength)
+        if (isUnDef(q)) return _json(cfg, { error: "query" }, 400)
+        var tv = exports.verifyToken(sec.secret, params._st, "form", sec.tokenTTL, sec.singleUse ? cfg._used : __)
+        if (tv != "ok") return _json(cfg, { error: "form-token" }, 403)
+        var start = _start(cfg, q, _selected(cfg, params.sources))
+        start.token = exports.issueToken(sec.secret, "form")
+        return _json(cfg, start)
       }
 
       if (rel == "@@/source" || rel == "@@/handoff") {
@@ -599,7 +1111,7 @@ jobs:
     - name: port
       desc: (Number) The HTTP server port (default 8091). Local sources default to this port.
     - name: uri
-      desc: (String) The search URI (default /search). Sub-routes {uri}/@@/token, {uri}/@@/form.js, {uri}/@@/source, {uri}/@@/handoff and {uri}/api.
+      desc: (String) The search URI (default /search). See docs/search.md for sub-routes.
     - name: title
       desc: (String) Page title (default "Search")
     - name: placeholder
@@ -623,7 +1135,7 @@ jobs:
       port       : toNumber.isNumber.default(8091)
       uri        : isString.default("/search")
       title      : isString.default("Search")
-      placeholder: isString.default("Search artifacts, images, packages and docs…")
+      placeholder: isString.default("Search all sources…")
       logo       : isString.default(__)
       sources    : isArray.default([])
       wiki       : isMap.default(__)

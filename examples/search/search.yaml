@@ -1,6 +1,7 @@
 # Federated search example.
 #
 #   ojob examples/search/search.yaml root=/some/folder
+#   OAF_FLAGS='{"MD_DARKMODE":"auto"}' ojob examples/search/search.yaml root=/some/folder
 #   open http://127.0.0.1:8090/search
 #
 # Optional:
@@ -23,11 +24,13 @@ ojob:
 todo:
 - (httpdStart): 8090
   ((host    )): 127.0.0.1
+  ((mapLibs )): true
 
 - (httpdBrowse): 8090
   ((uri     )): /files
   ((path    )): "${root:-.}"
   ((options )):
+    searchUri: /search
     query:
       enabled: true
 
@@ -49,6 +52,7 @@ todo:
 - (httpdSearch): 8090
   ((uri      )): /search
   ((title    )): Search
+  ((logo     )): /fonts/openaf_small.png
   ((sources  )):
   - { id: files, name: Files, uri: /files }
   # - { id: s3,       name: Artifacts, uri: /s3, timeoutMs: 6000 }

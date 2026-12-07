@@ -1581,7 +1581,7 @@ jobs:
         }
 
         const logo = prefixURL(_$(options.logo, "logo").isString().default("/fonts/openaf_small.png"))
-        var content = "## " + breadcrumb( puri ) + "<img style=\"padding-left: 1em;\" align=\"right\" src=\"" + logo + "\">\n\n"
+        var content = "## " + breadcrumb( puri ) + "<img class=\"browse-logo\" alt=\"\" style=\"padding-left: 1em;\" align=\"right\" src=\"" + logo + "\">\n\n"
         // Keep small controls consistent with the listing in either theme.
         var icon = name => {
           var paths = {
@@ -1608,6 +1608,15 @@ jobs:
           }
         }
         var fragment = hasQuery && request.method == "GET" && (request.header || {})["x-openaf-browse-fragment"] === "1"
+        if (!fragment) content += '<style>body.markdown-body-dark{background-color:#0d1117;color-scheme:dark}' +
+          '.markdown-body .browse-logo{background:transparent}</style>\n\n'
+        var searchUri = options.searchUri
+        if (!fragment && isString(searchUri) && /^\/(?:[A-Za-z0-9_~-][A-Za-z0-9._~/-]*)?$/.test(searchUri) &&
+            !searchUri.split("/").some(part => part == "." || part == "..")) {
+          content += '<style>.browse-global-search{margin:0 0 .75em;font-size:.875em}' +
+            '.browse-global-search a:focus-visible{outline:2px solid currentColor;outline-offset:3px}</style>' +
+            '<p class="browse-global-search"><a href="' + escapeText(prefixURL(searchUri)) + '">Search all sources</a></p>\n\n'
+        }
         var searchInfo = hasSearch && lst.searchInfo
         var searchPending = searchInfo && searchInfo.refreshing === true
         var searchNotice = searchInfo && (searchInfo.message || (searchPending ? 'Loading more cached data…' :
@@ -1626,6 +1635,7 @@ jobs:
             '.browse-cache-age,.browse-search-notice{font-size:0.85em;color:var(--browse-hover)}.browse-cache-age{margin-top:0.65em}.browse-cache-age:empty,.browse-search-notice:has(>span:only-child:empty){display:none}.browse-search-notice{margin:0 0 0.5em}.browse-search-notice[data-pending=true]::before{content:"";display:inline-block;width:0.7em;height:0.7em;margin-right:0.45em;border:1px solid currentColor;border-right-color:transparent;border-radius:50%;animation:browse-spin 0.8s linear infinite}@keyframes browse-spin{to{transform:rotate(1turn)}}@media(prefers-reduced-motion:reduce){.browse-search-notice[data-pending=true]::before{animation:none}}',
             '.browse-live-status{font-size:0.85em}.browse-live-status:empty{display:none}.browse-controls .browse-search{display:grid;gap:0.35em}.browse-options-row{display:flex;align-items:center;justify-content:space-between;gap:1em}',
             '.browse-controls input{box-sizing:border-box;min-width:0;max-width:100%;padding:0.2em 0.25em;border:0;border-bottom:1px solid var(--browse-border);border-radius:0;background:transparent;color:var(--browse-hover);font:inherit}',
+            '.browse-controls :focus-visible{outline:2px solid #0969da;outline-offset:3px}.markdown-body-dark .browse-controls :focus-visible{outline-color:#58a6ff}',
             '.browse-controls input[name=q]{width:100%}.browse-controls input[name=size]{width:4.5em}.browse-search-row{display:flex;align-items:center;gap:0.6em}.browse-search-row input{flex:1}.browse-search-row button{flex:none}.browse-search-row input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}',
             '.browse-apply{padding:0.25em 0.4em;border:0;border-radius:4px;background:transparent;color:var(--browse-hover);font:inherit;cursor:pointer}.browse-apply:hover{background:var(--browse-soft)}',
             '.browse-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;width:26px;height:26px;padding:4px;border:0;border-radius:4px;background:transparent;color:var(--browse-fg,#747d86);font:inherit;vertical-align:middle;cursor:pointer;text-decoration:none}',
@@ -2092,7 +2102,7 @@ jobs:
         }
 
         // Add controls after Markdown has generated header IDs from plain field labels.
-        var html = ow.template.parseMD2HTML( content, !fragment )
+        var html = ow.template.parseMD2HTML( content, !fragment, __, __, __, uriPrefix )
         if (headerControls.length > 0) {
           html = String(html).replace(/(<thead>\s*<tr>)([\s\S]*?)(<\/tr>\s*<\/thead>)/, (match, start, row, end) => {
             var column = 0
@@ -2161,7 +2171,7 @@ jobs:
 
         if (obj.type == "md") {
           const markdownServer = options.browse === true && !request._browsePreview ? server : previewServer
-          return markdownServer.replyOKHTML(ow.template.parseMD2HTML(obj.data, true))
+          return markdownServer.replyOKHTML(ow.template.parseMD2HTML(obj.data, true, __, __, __, uriPrefix))
         }
 
         if (obj.type == "json" && !obj.sourceOnly && (isUnDef(request.params.parse) || request.params.parse != "false")) {
@@ -2228,7 +2238,7 @@ jobs:
         }
 
 
-        return server.replyOKHTML( ow.template.parseMD2HTML( content, true ) )
+        return server.replyOKHTML( ow.template.parseMD2HTML( content, true, __, __, __, uriPrefix ) )
       })
       args.fns.renderEmpty = _$(args.fns.renderEmpty, "args.fns.renderEmpty").isFunction().default((request, options) => {
         const uri = request.uri
@@ -2238,7 +2248,7 @@ jobs:
         var content = "# " + (options.showURI ? escapeText(options.parentURI) + "/" : "") + escapeText(puri) + "\n\n"
         content += "*No content found.*\n"
 
-        return ow.template.parseMD2HTML( content, true )
+        return ow.template.parseMD2HTML( content, true, __, __, __, global.__ojobHttpUriPrefix[options.port] )
       })
 
       args.fns.init = _$(args.fns.init, "args.fns.init").isFunction().default(() => {

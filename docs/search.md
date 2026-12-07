@@ -6,7 +6,16 @@
 2. **Wiki content (optional).** The mini-a `mcp-wiki*.yaml` `search` tool, called through any `$mcp` client.
 3. **Continue in chat (optional).** A button that opens mini-a web in a new tab with the search pre-filled as the goal, using a signed POST. The goal is never submitted automatically.
 
-The results page appears immediately. Each source fills its own section as it answers, with its own timeout and a *complete*, *partial*, *timed out* or *searching…* badge. Chips at the top hide or show sources, and that choice is kept in `localStorage`.
+Submit the query with Enter or **Search**. Each source fills its section as it answers.
+**All sources** shows up to five matches per source. Use **Show all** to expand a
+section or select a source to see its returned matches together. A partial or
+failed source can be retried on its own.
+
+On the built-in Search page, Back restores the query, source view, and scroll
+position. Reload restores the search in the same tab and fetches fresh results
+when the previous page is no longer in memory. Up to eight recent searches are
+remembered per Search mount in the tab's session storage. The Search URL stays
+free of the submitted query. Browse links use Browse's own query parameters.
 
 ## Quick start
 
@@ -17,10 +26,11 @@ include:
 
 todo:
 - (httpdStart ): 8090
+  ((mapLibs  )): true
 - (httpdBrowse): 8090
   ((uri     )): /files
   ((path    )): /data
-  ((options )): { query: { enabled: true } }
+  ((options )): { query: { enabled: true }, searchUri: /search }
 
 - (httpdSearch): 8090
   ((uri      )): /search
@@ -32,6 +42,14 @@ todo:
 ```
 
 A complete example is in [`examples/search/search.yaml`](../examples/search/search.yaml), and an embeddable form in [`examples/search/embed.html`](../examples/search/embed.html).
+
+Set `options.searchUri` on a Browse mount to show **Search all sources**, using the
+unprefixed Search mount path on the same origin. On a shared host, enable
+`mapLibs` so Browse can serve OpenAF's styles and logo. Set
+`OAF_FLAGS='{"MD_DARKMODE":"auto"}'` to follow the browser theme, or use
+`"true"` or `"false"` to pin dark or light. If the reverse proxy strips a path
+prefix, set the same `HTTPD_PREFIX` or `uriPrefix` on the server for generated
+asset and navigation URLs.
 
 ## Arguments
 
@@ -68,7 +86,9 @@ Each source runs its own `fns.search`, wrapped by the provider's `validate` and 
 - **CodeArtifact** searches only the package trees already loaded. `searchAll=1` is passed so that missing repositories are queued, which means the first searches may report *N of M repositories searched*.
 - **ECR** matches repository names from its cached list. Searching tags across repositories is not supported, because it would need one DescribeImages call per repository.
 
-Result links point to the browse mount, keeping any `HTTPD_PREFIX`. The ↗ link in each section header opens the same search in that browser.
+Result links point to the Browse mount, keeping any `HTTPD_PREFIX`.
+**View in** opens its configured folder with the same query and any configured
+`recursive` and `wildcards` options.
 
 ### Wiki
 
@@ -111,6 +131,8 @@ If mini-a uses `webtoken`, the user still has to be authenticated in mini-a. The
 | `{uri}` | POST | Results page: Origin check plus a valid `_st` token |
 | `{uri}/@@/token` | GET | `{token, expiresIn}`. CORS allowed only for `allowedOrigins` |
 | `{uri}/@@/form.js` | GET | Embeddable helper for `form[data-ojob-search]` |
+| `{uri}/@@/client.js` | GET | Search page browser script |
+| `{uri}/@@/start` | POST | Start in-place results with the same signed form fields as the native POST. Returns the normalized query, source descriptors, results token, and next form token. |
 | `{uri}/@@/source` | POST | One source's JSON, called by the results page (`id`, `q`, `rt`) |
 | `{uri}/@@/handoff` | POST | Fresh signed handoff fields for the results page |
 | `{uri}/api` | GET/POST | Merged JSON results (`q`, optional `sources=a,b,wiki`) |
@@ -139,7 +161,9 @@ Search is read-only, but a site that can post the form can make users run search
    - Callers wait up to 2 s for a slot, then get a 503 with `Retry-After: 2`. The results page retries automatically.
 6. **API.** Use a bearer token through `oauth`, or the `x-openaf-search-token` header matching `api.token` (stored only as a SHA-256 hash). There is no API without one of them.
 
-The results page is the answer to a `POST`, sent with `no-store`. If the user opens a result and then presses Back, the browser asks to resubmit the form. After `tokenTTL`, or straight away with `singleUse: true`, that resubmission shows the search form again with the query kept.
+Native POST forms, including the embed helper, still get a `no-store` results
+document. A browser may ask to resubmit that document on Back. Open the built-in
+Search page with a GET to use the in-place flow and its tab history.
 
 Set a fixed `security.secret` when running several replicas behind a load balancer, so that tokens issued by one replica verify on the others. Note that `singleUse` nonces are tracked per process.
 
@@ -208,4 +232,5 @@ The response is `{query, sources:[{id, name, status, rows:[{label, href, dir, me
 oaf -f .github/tests/search-federated.js     # tokens, origins, rendering/escaping, sources, wiki, handoff, API, concurrency
 oaf -f .github/tests/search-providers.js     # real S3/ECR/CodeArtifact providers with fake clients (BROWSE_OPACKS=../openaf-opacks)
 OPENAF_JAR=/path/to/openaf.jar python3 .github/tests/search-oauth.py   # OAuth on {uri}/api with a local issuer
+node .github/tests/search-ui.cjs            # history, themes, and Browse behind a local proxy, using Chrome
 ```

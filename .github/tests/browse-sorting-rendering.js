@@ -43,6 +43,18 @@ try {
   equal(listing.queryInfo.applied, true)
   var req = request('', {q:'a&b',size:'1',page:'2',sort:'Filename',order:'desc'})
   var html = String(options._fns.renderList(listing, {}, req, options))
+  if (!getEnv('CORE_BROWSE_MODULE')) {
+    equal(html.includes('Search all sources'), false)
+    global.__ojobHttpUriPrefix[port] = '/hub'
+    options.searchUri = '/search'
+    var linked = String(options._fns.renderList(listing, {}, req, options))
+    equal(linked.includes('href="/hub/search">Search all sources</a>'), true)
+    equal(linked.includes('href="/hub/css/github-markdown.css"'), true)
+    options.searchUri = '//external.example/search'
+    equal(String(options._fns.renderList(listing, {}, req, options)).includes('Search all sources'), false)
+    delete options.searchUri
+    delete global.__ojobHttpUriPrefix[port]
+  }
   equal(html.indexOf('<table id="browse-listing" data-browse-server-sort style="display:table;width:100%">'), -1)
   var iconColumnRule = '#browse-listing > thead > tr > th:first-child,#browse-listing > tbody > tr > td:first-child'
   equal(html.includes(iconColumnRule), false)
