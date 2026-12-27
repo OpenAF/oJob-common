@@ -1986,3 +1986,29 @@ milliseconds. oJob Metrics Snapshot publishes to ow.oJob metrics and returns
 with an existing `channel`. oJob Metrics Reset clears only these series.
 Legacy SQL `metric` remains independent and retains its exception strings,
 which can contain query details. Only export the common series for safe telemetry.
+
+## SQL execution
+
+For example, see [chunked H2 delivery](.github/tests/advanced.yaml).
+Use `params: [7]` for JDBC placeholders or `execute: true` with
+`batchParams: [[1, a], [2, b]]` and optional `batchSize` (500).
+SQL Batch accepts strings or prepared maps in `sqls` (preferred) or `SQLs`.
+It still uses autocommit by default. With `transaction: atomic` any failed
+statement rolls back the whole group, including when `continueOnError`
+returns per-statement results. Those counts describe attempts, not commits.
+Use `transaction: external` for caller-managed transactions, or `auto`
+for autocommit. Atomic mode owns the entire transaction, including any prior
+pending work. Supply `_db` alone or set `reuseDB: true` with a URL to borrow
+a connection. Borrowed connections stay open. Legacy SQL and SQL Batch
+transfer successful connections to the caller as `_db`. Close them explicitly
+or set `retainDB: false`. SQL with binds, streaming or explicit transactions
+closes its own connection by default unless `retainDB: true`.
+
+Set `chunkSize` (default 500 with `stream: true`) and optionally `fetchSize`
+(a driver hint). Each chunk goes synchronously to a JS `consume(rows,index)`,
+a `consumeJob` setting `args.accepted=true`, or a dedicated `consumeChannel`
+at key `{id: sql}` with subscriber completion awaited. The channel retains only
+the last chunk. Use one writer per channel. Consumers must finish before
+returning and avoid accumulating chunks. Output is `{rows,chunks}`. Driver
+buffering is database-specific. The row representation follows
+`ow.obj.fromDBRS2Obj`. Consumer side effects cannot be rolled back by JDBC.

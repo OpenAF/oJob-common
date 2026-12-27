@@ -17,5 +17,5 @@ def run(file):
         print('SUITE', file.name, 'ERROR', e, flush=True)
         return 1
 files = [root/f for f in sys.argv[1:]] or sorted(f for f in root.iterdir() if f.suffix in ('.js','.py','.cjs','.yaml') and f.name not in ('run.py','mcp-oauth-benchmark.py'))
-with concurrent.futures.ThreadPoolExecutor(4) as pool:
+with concurrent.futures.ThreadPoolExecutor(int(os.environ.get('SUITE_WORKERS', 4))) as pool:
     sys.exit(int(any(list(pool.map(run, files)))))

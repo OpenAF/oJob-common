@@ -90,9 +90,10 @@ files:
 - oJobs.yaml
 - oJobMetrics.yaml
 - ojob-observe.js
+- ojob-sql.js
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: 0f2bb65eeca7bf8315b1b5c8b6ebd991a204bb4d
+  README.md: ba105b52ef19d43c36db057c5e90c01e58337299
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
@@ -129,7 +130,7 @@ filesHash:
   oJobQueue.yaml: c2f58e252d23ca54ce082dc3ec1a874798b6b95f
   oJobRAID.yaml: 45abfb107032e10413555ac9dd20f52b182a5430
   oJobRest.yaml: 4c256ac6428494c8238ff76f7c2279419e6c4056
-  oJobSQL.yaml: 42a0329efdb5949e513ef6c7dfa8c4e9d14cc29a
+  oJobSQL.yaml: 6048eb0c0b2990201ba776cdc45bcce9c033df16
   oJobSSH.yaml: e7d34ea481fca88042fd5edcee8cc993e7435c4c
   oJobSVN.yaml: 10920575ac4c337fe99448b8a04a0689c2bde77f
   oJobSearch.yaml: 2212fb9cf6be49dbb42b86c0f114f7eafaf83023
@@ -139,3 +140,4 @@ filesHash:
   oJobs.yaml: 83d8406c43b4a5325686467ed80911a9c1e26d49
   oJobMetrics.yaml: 13f736ce98b4b7e8cc1f8369e2bcf90550a56c1d
   ojob-observe.js: d26fdd04028e621e14f82e6aaf03cffdc74c4f9e
+  ojob-sql.js: 35b8a52ea63eda876c20f2db4262e438601ecb11

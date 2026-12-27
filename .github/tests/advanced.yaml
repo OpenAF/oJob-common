@@ -1,0 +1,22 @@
+include:
+- oJobSQL.yaml
+todo:
+- name: SQL
+  args:
+    DBURL: jdbc:h2:mem:chunks
+    DBUser: sa
+    DBPass: ""
+    sql: select x from system_range(1, ?)
+    params: [7]
+    chunkSize: 3
+    consumeJob: Accept
+- Check chunks
+jobs:
+- name: Accept
+  exec: |
+    global.received = (global.received || 0) + args.rows.length
+    args.accepted = true
+- name: Check chunks
+  exec: |
+    if (global.received !== 7) throw "Missing rows"
+    print("PASS advanced")

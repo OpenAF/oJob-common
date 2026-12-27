@@ -16,64 +16,39 @@ jobs:
     help    : 
       text: Use internally by oJobSQL
     exec    : |
-      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "sql") : null
+      var finishMetric, delta={}, count=0, success=false
       try {
-        if (isUnDef(args.sql))     throw "Please specify a query to run with sql=select\ user\ from\ dual";
-        args.format = _$(args.format, "format").default("pm");
-
-        var _res, _met = { }
-
-        if (args.execute) {
-           args._db.rollback();
-           try {
-             var t = now()
-             _res = args._db.u(args.sql);
-             args._db.commit();
-             _met.updateAccTimeMs = _$(_met.updateAccTimeMs).isNumber().default(0) + (now() - t)
-             _met.updateRows      = _$(_met.updateRows).isNumber().default(0) + Number(_res)
-             _met.updateSQL       = _$(_met.updateSQL).isNumber().default(0) + 1
-             _met.successful      = _$(_met.successful).isNumber().default(0) + 1
-           } catch(e) {
-             args._db.rollback();
-             _met.error = _$(_met.error).isNumber().default(0) + 1
-             _met.exception   = String(e)
-             throw e;
-           } finally {
-              if (isDef(args.metric)) {
-                require("ojob-observe.js").sql(args.metric,_met)
-              }
-           }
-        } else {
-           args._db.rollback();
-           try {
-             var t = now()
-             _res = args._db.q(args.sql).results;
-             args._db.commit();
-             _met.queryAccTimeMs = _$(_met.queryAccTimeMs).isNumber().default(0) + (now() - t)
-             _met.queryRows      = _$(_met.queryRows).isNumber().default(0) + (isArray(_res) ? _res.length : 0)
-             _met.querySQL       = _$(_met.querySQL).isNumber().default(0) + 1
-             _met.successful     = _$(_met.successful).isNumber().default(0) + 1
-           } catch(e) {
-             args._db.rollback();
-             _met.error = _$(_met.error).isNumber().default(0) + 1
-             _met.exception   = String(e)
-             throw e;
-           } finally {
-              if (isDef(args.metric)) {
-                require("ojob-observe.js").sql(args.metric,_met)
-              }
-           }
+        if (isUnDef(args.sql)) throw "Please specify a query to run with sql=select\ user\ from\ dual"
+        args.format = _$(args.format, "format").default("pm")
+        if (args.observe) finishMetric = require("ojob-observe.js").start(args.observe,"sql")
+        var helper=require("ojob-sql.js"), prefix=args.execute ? "update" : "query"
+        var start=now()
+        try {
+          var result=helper.transaction(args,false,()=>helper.statement(args))
+          count=args.execute ? Number(result) : isArray(result) ? result.length : result.rows
+          delta[prefix+"AccTimeMs"]=now()-start
+          delta[prefix+"Rows"]=count
+          delta[prefix+"SQL"]=delta.successful=1
+        } catch(e) {
+          delta.error=1
+          delta.exception=String(e)
+          throw e
+        } finally {
+          if (isDef(args.metric)) require("ojob-observe.js").sql(args.metric,delta)
         }
-
-        args.output = _res;
-
-        if (isUnDef(args.__format) && isDef(args.format)) args.__format = args.format;
-        ow.oJob.output(args.output, args);
-      } catch (error) {
-        if (finishMetric) finishMetric(false)
-        throw error
+        args.output=result
+        if (isUnDef(args.__format) && isDef(args.format)) args.__format=args.format
+        ow.oJob.output(args.output,args)
+        success=true
+      } finally {
+        if (finishMetric) finishMetric(success,count)
+        if (args.__sqlOwned && args.__sqlOwned === args._db) {
+          delete args.__sqlOwned
+          if (!success || args.retainDB===false || (args.retainDB!==true && (args.stream || args.chunkSize || args.fetchSize || args.params || args.batchParams || args.transaction))) {
+            try { args._db.close() } finally { delete args._db }
+          }
+        }
       }
-      if (finishMetric) finishMetric(true, isArray(_res) ? _res.length : Number(_res))
 
   # ---------
   - name: SQL 
@@ -91,6 +66,22 @@ jobs:
         desc: (String) The database user password
       - name: sql
         desc: (String) The SQL to execute/query 
+      - name: params
+        desc: (Array) Positional bind values
+      - name: batchParams
+        desc: (Array) Rows of bind values for prepared updates
+      - name: batchSize
+        desc: (Number) Prepared batch size, default 500
+      - name: chunkSize
+        desc: (Number) Stream this many rows at a time
+      - name: fetchSize
+        desc: (Number) JDBC fetch hint for streaming
+      - name: consumeJob
+        desc: (String) Synchronous job setting accepted to true
+      - name: consumeChannel
+        desc: (String) Existing single-slot channel
+      - name: transaction
+        desc: (String) atomic, external or auto
       - name: execute 
         desc: (Boolean) If true if will execute the sql statement instead of querying (e.g. update, truncate, ...)
       - name: format
@@ -99,32 +90,37 @@ jobs:
       - name: output 
         desc: (Object) In the default format it will be the resulting array. In tabular format it will return a string.
     exec: |
-      args.DBDriver = _$(args.DBDriver, "DBDriver").isString().default(void 0);
-      _$(args.DBURL, "DBURL").isString().$_();
-      _$(args.DBUser, "DBUser").isString().$_();
-      _$(args.DBPass, "DBPass").isString().$_();
-      args.metric   = _$(args.metric).isString().default(__);
+      if (isDef(args._db) && (args.reuseDB || isUnDef(args.DBURL))) {
+        if (isUnDef(args.format)) args.format="json"
+      } else {
+        args.DBDriver = _$(args.DBDriver, "DBDriver").isString().default(void 0);
+        _$(args.DBURL, "DBURL").isString().$_();
+        _$(args.DBUser, "DBUser").isString().$_();
+        _$(args.DBPass, "DBPass").isString().$_();
+        args.metric   = _$(args.metric).isString().default(__);
 
-      if (isUnDef(args.sql))     throw "Please specify a query to run with sql=select\ user\ from\ dual";
-      if (isUnDef(args.format))  args.format = "json";
+        if (isUnDef(args.sql))     throw "Please specify a query to run with sql=select\ user\ from\ dual";
+        if (isUnDef(args.format))  args.format = "json";
 
-      var t = now(), _met = { }
+        var t = now(), _met = { }
 
-      try {
-        if (isDef(args.DBDriver)) 
-          args._db = new DB(args.DBDriver, args.DBURL, args.DBUser, args.DBPass);
-        else
-          args._db = new DB(args.DBURL, args.DBUser, args.DBPass);
-        
-        _met.connTime   = now() - t
-        _met.successful = _$(_met.successful).isNumber().default(0) + 1
-      } catch(e) {
-        _met.error       = _$(_met.error).isNumber().default(0) + 1
-        _met.exception   = String(e)
-        throw e
-      } finally {
-        if (isDef(args.metric)) {
-          require("ojob-observe.js").sql(args.metric,_met)
+        try {
+          if (isDef(args.DBDriver))
+            args._db = new DB(args.DBDriver, args.DBURL, args.DBUser, args.DBPass);
+          else
+            args._db = new DB(args.DBURL, args.DBUser, args.DBPass);
+
+          args.__sqlOwned = args._db
+          _met.connTime   = now() - t
+          _met.successful = _$(_met.successful).isNumber().default(0) + 1
+        } catch(e) {
+          _met.error       = _$(_met.error).isNumber().default(0) + 1
+          _met.exception   = String(e)
+          throw e
+        } finally {
+          if (isDef(args.metric)) {
+            require("ojob-observe.js").sql(args.metric,_met)
+          }
         }
       }
 
@@ -141,6 +137,8 @@ jobs:
         desc: (String) The database user login
       - name: DBPass
         desc: (String) The database user password
+      - name: sqls
+        desc: (Array) SQL strings or prepared statement maps, takes precedence over SQLs
       - name: SQLs
         desc: (Array) The SQLs to execute/query 
       - name: continueOnError
@@ -149,34 +147,39 @@ jobs:
       - name: output
         desc: (Array) An array of maps with each SQL statement and the corresponding number of affected lines
     exec: |
-      args.DBDriver = _$(args.DBDriver, "DBDriver").isString().default(void 0);
-      _$(args.DBURL, "DBURL").isString().$_();
-      _$(args.DBUser, "DBUser").isString().$_();
-      _$(args.DBPass, "DBPass").isString().$_();
-      args.continueOnError = _$(args.continueOnError, "continueOnError").isBoolean().default(false);
-
-      if (isUnDef(args.sqls)) throw "Please provide a sqls string or array of strings.";
-
-      if (isString(args.sqls)) args.sqls = [ args.sqls ];
-      if (isDef(args.DBDriver)) 
-        args._db = new DB(args.DBDriver, args.DBURL, args.DBUser, args.DBPass);
-      else
-        args._db = new DB(args.DBURL, args.DBUser, args.DBPass);
-
-      args._db.getConnect().setAutoCommit(true);
-
-      var res = args.sqls.map(sql => {
-        var res = { sql: sql, result: void 0 };
-        try {
-          res.result = args._db.u(sql);
-        } catch(e) {
-          res.error = String(e);
-          if (!args.continueOnError) throw(String(e));
+      args.continueOnError = _$(args.continueOnError, "continueOnError").isBoolean().default(false)
+      if (isUnDef(args.sqls)) args.sqls=args.SQLs
+      if (isUnDef(args.sqls)) throw "Please provide a sqls string or array of strings."
+      if (isString(args.sqls)) args.sqls=[args.sqls]
+      var helper=require("ojob-sql.js"), ok=false
+      if (isUnDef(args._db) || (isDef(args.DBURL) && !args.reuseDB)) {
+        args.DBDriver = _$(args.DBDriver, "DBDriver").isString().default(void 0)
+        _$(args.DBURL, "DBURL").isString().$_()
+        _$(args.DBUser, "DBUser").isString().$_()
+        _$(args.DBPass, "DBPass").isString().$_()
+        args._db = isDef(args.DBDriver) ? new DB(args.DBDriver,args.DBURL,args.DBUser,args.DBPass) : new DB(args.DBURL,args.DBUser,args.DBPass)
+        args.__sqlOwned=args._db
+      }
+      try {
+        args.output=helper.transaction(args,true,()=>args.sqls.map(function(sql) {
+          var res={sql:sql,result:void 0}
+          try {
+            res.result=isString(sql) ? args._db.u(sql) : helper.statement({sql:sql.sql,params:sql.params,batchParams:sql.batchParams,batchSize:sql.batchSize || args.batchSize,execute:true,_db:args._db})
+          } catch(e) {
+            res.error=String(e)
+            if (!args.continueOnError) throw String(e)
+          }
+          return res
+        }))
+        ok=true
+      } finally {
+        if (args.__sqlOwned && args.__sqlOwned === args._db) {
+          delete args.__sqlOwned
+          if (!ok || args.retainDB===false || (args.transaction && args.retainDB!==true)) {
+            try { args._db.close() } finally { delete args._db }
+          }
         }
-        return res;
-      });
-
-      args.output = res;
+      }
 
   # --------------
   - name: SQL RAID

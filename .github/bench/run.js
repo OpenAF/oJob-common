@@ -60,14 +60,14 @@ if(mode=="sql" || mode=="stream"){
   var db=new DB("jdbc:h2:mem:bench","sa",""), sql=body("SQL","SQL Result")
   ow.oJob.output=function(){}
   db.u("create table t(x bigint)")
-  ;[10000,100000,1000000].forEach(n=>{
-    measure(mode,n,()=>{
+  ;(getEnv("ROWS") ? [Number(getEnv("ROWS"))] : [10000,100000,1000000]).forEach(n=>{
+    if (!getEnv("INSERT_ONLY")) measure(mode,n,()=>{
       var rows=0,a={_db:db,sql:"select x, cast(x as varchar) as label from system_range(1,"+n+")"}
       if(mode=="stream"){a.chunkSize=512;a.consume=chunk=>{rows+=chunk.length}}
       sql(a)
       return mode=="stream"?rows:a.output.length
     })
-    measure(mode=="stream"?"batch":"individual",n,()=>{
+    if (!getEnv("READ_ONLY")) measure(mode=="stream"?"batch":"individual",n,()=>{
       db.u("truncate table t")
       if(mode=="stream"){
         var block=Array.from({length:1000},(_,i)=>[i])

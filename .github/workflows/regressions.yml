@@ -24,4 +24,4 @@ jobs:
           export PATH="/tmp/oaf:$PATH"
           oaf -c 'print(getVersion())' | tee /tmp/version
           if [ -n "${{ matrix.version }}" ]; then grep -Fx "${{ matrix.version }}" /tmp/version; fi
-          python3 .github/tests/run.py behavior-regressions.js runtime-regressions.js io-ssh-regressions.js legacy.yaml common.js
+          python3 .github/tests/run.py behavior-regressions.js runtime-regressions.js io-ssh-regressions.js legacy.yaml common.js advanced.yaml
