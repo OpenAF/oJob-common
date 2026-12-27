@@ -1,6 +1,8 @@
 // Run from the repository root: oaf -f .github/tests/security-regressions.js
 // No listeners or external services: execute the actual YAML handlers on local fixtures.
 ow.loadServer(); ow.loadTemplate(); ow.loadFormat();
+require.cache = require.cache || {}
+require.cache['ojob-browse-contract.js'] = new Function('require','exports','module',io.readFileYAML('oJobBrowse.yaml').code['ojob-browse-contract.js'])
 var checks = 0, failures = 0;
 function check(name, fn) {
   checks++;
