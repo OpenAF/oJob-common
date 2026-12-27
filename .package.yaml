@@ -96,6 +96,7 @@ files:
 - oJobCatalogue.yaml
 - ojob-catalogue.js
 - examples/common.yaml
+- docs/improvements-benchmarks.md
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
   README.md: f8014fc7b8b4cb4feb43d9cedc07664398afbb21
@@ -151,3 +152,4 @@ filesHash:
   oJobCatalogue.yaml: 02d5414fb1b84fbfb607c2564aea4842a03407af
   ojob-catalogue.js: ec070c0c15c1b7300d49301bea8982628a04dd76
   examples/common.yaml: dbea3a2c87bcdb9af325cab02d84f5ba08065985
+  docs/improvements-benchmarks.md: 8d7a104e49631983fe3a9b7ee0d41183fc8d34fb
