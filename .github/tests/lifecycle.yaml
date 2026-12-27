@@ -1,0 +1,33 @@
+include:
+- oJobBasics.yaml
+- oJobQueue.yaml
+todo:
+- name: oJob Queue Manager
+  args:
+    workers: 2
+    queuePeriod: 10
+- name: oJob Queue Add
+  args:
+    job: Receipt
+    data:
+      value: 42
+- name: oJob Queue Drain
+  args:
+    timeout: 10000
+- oJob Queue Stop
+- name: oJob Process Launch
+  args:
+    cmd: echo hello
+    console: false
+    success: global.processReceipt=String(res.stdout).trim()
+- oJob Process Wait
+- Verify lifecycle
+jobs:
+- name: Receipt
+  exec: global.receipt=args.obj.data.value
+- name: Verify lifecycle
+  exec: |
+    var s=global.oJobQueue.status()
+    if (s.succeeded!==1 || s.workers || global.receipt!==42) throw JSON.stringify(s)
+    if (global.processReceipt!="hello" || global.__ojobProc.length!==0 || global.__ojobProcStats.succeeded!=1) throw "process"
+    print("PASS lifecycle")

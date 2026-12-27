@@ -451,19 +451,42 @@ jobs:
         error   (String)  Code to execute as a function in case of error. Receives a "e" exception and a "cmd" with the original cmd argument.
 
     exec: |
-      global.__ojobProc = _$(global.__ojobProc).isArray("Global __ojobProc needs to be an array.").default([]);
-
       _$(args.cmd).$_("A args.cmd needs to be defined.");
       args.console  = _$(args.console).isBoolean("args.console needs to be a boolean.").default(true);
       args.success  = _$(args.success).isString("args.success needs to be a string.").default(void 0);
       args.error    = _$(args.error).isString("args.error needs to be a string.").default("logErr(\"Process error '\" + cmd + \"': \" + String(e))");
 
-      global.__ojobProc.push($do((s, f) => {
-          var res = sh(templify(args.cmd, args), void 0, void 0, args.console, void 0, true);
-          if (isDef(args.success)) (new Function("res", args.success))(res);
-      }).catch((e) => {
-          if (isDef(args.error)) (new Function("e", "cmd", args.error))(e, args.cmd);
-      }));
+      var promise
+      sync(function() {
+        global.__ojobProc = _$(global.__ojobProc).isArray("Global __ojobProc needs to be an array.").default([])
+        if (!global.__ojobProcStats) global.__ojobProcStats={succeeded:0,failed:0}
+        promise=$do(function() {
+          var ok=false
+          try {
+            var res=sh(templify(args.cmd,args),void 0,args.processTimeout,args.console,void 0,true)
+            if (isDef(args.success)) (new Function("res",args.success))(res)
+            ok=true
+          } catch(e) {
+            try { (new Function("e","cmd",args.error))(e,args.cmd) }
+            catch(err) { logErr("Process error callback failed: "+String(err)) }
+          } finally {
+            sync(function() {
+              global.__ojobProcStats[ok ? "succeeded" : "failed"]++
+              var index=global.__ojobProc.indexOf(promise)
+              if (index>=0) global.__ojobProc.splice(index,1)
+            },global)
+          }
+        })
+        global.__ojobProc.push(promise)
+      },global)
+
+  - name: oJob Process Status
+    help: Return active process count and cumulative callback outcomes.
+    exec: |
+      sync(function() {
+        args.output=clone(global.__ojobProcStats || {succeeded:0,failed:0})
+        args.output.active=(global.__ojobProc || []).length
+      },global)
 
   # oJob Process Wait
   #
@@ -471,7 +494,9 @@ jobs:
     help: >
       Waits for the background launched processes.
     exec: |
-      $doWait($doAll(global.__ojobProc));
+      var pending
+      sync(()=>{pending=(global.__ojobProc || []).slice()},global)
+      if (pending.length) $doWait($doAll(pending))
 
   ## ------------
   ## oJob Logging

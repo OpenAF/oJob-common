@@ -2031,3 +2031,33 @@ operations are awaited through cleanup and late completions are marked
 timeout. The deadline bounds dispatch, not wall time for a blocking SSH
 call. Shell commands also receive the remaining timeout. Avoid jobs that
 modify shared globals without synchronization.
+
+## Queues and background processes
+
+Include oJobQueue.yaml and start one oJob Queue Manager. The default is
+one worker, a 5000 ms idle poll (`queuePeriod`), 60000 ms visibility
+(`queueTimeout`) and deletion on success. oJob Queue Add accepts `job`,
+`data` and optional message TTL `timeout`. The job receives `{idx,obj}`
+with `obj.job` and `obj.data`. With `queueDelete: false`, acknowledge
+success using oJob Queue Delete with `idx` or expect redelivery after
+visibility expiry. The manager serializes claims and tracks in-flight IDs.
+Use one manager per queue. `executionTimeout` counts late completions and
+never kills or retries a still-running job.
+
+Set `workers` for concurrent consumers. Additional attempts default to zero.
+Set `maxRetries` and `backoffMs` (100 ms, doubles up to 60 s) only for
+idempotent jobs. Terminal failures go to `deadLetterChannel` (default
+`oJob::dead`) before source deletion. Protect this channel like the source.
+oJob Queue Retry takes the dead letter's `idx`. Source and destination
+writes are separate. A crash can duplicate delivery and in-memory channels
+do not survive restart. TTL can expire waiting messages. There is no
+exactly-once or durable delivery guarantee.
+
+oJob Queue Status reports active workers and totals. Drain waits for idle
+and Stop stops claims, lets running work finish and leaves unclaimed entries
+for restart. Both return `output.complete` and accept `timeout` in ms
+(default 60000). Stop producers before draining. An elapsed wait does not
+cancel a running command. For oJob Process Launch, optional `processTimeout`
+passes through to sh. Process Wait waits for the current snapshot, and
+Process Status reports active, succeeded and failed counts. Counts describe
+callback completion, preserving legacy handling of nonzero exit codes.

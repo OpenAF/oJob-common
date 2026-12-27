@@ -93,3 +93,50 @@ if(mode=="sql" || mode=="stream"){
   db.close()
 }
 print("DONE")
+if(mode=="queue" || mode=="legacyQueue"){
+  var source=io.readFileYAML(root+"oJobQueue.yaml").jobs.filter(j=>j.name=="oJob Queue Manager")[0].exec
+  var manager=new Function("args","oJobRunJob","Threads","sleep",source)
+  var legacy=mode=="legacyQueue", total=10000
+  measure(mode,total,function(){
+    var loop, sent=0, seen={}, attempts={}, completed=0, quarantined=0
+    // Capture the original infinite loop and stop it at its idle sleep.
+    function FixtureThreads(){
+      this.addSingleThread=fn=>{loop=fn}
+      this.startNoWait=()=>{}
+    }
+    function send(){
+      if(sent<total) global.oJobQueue.add({job:"bench",data:{id:++sent}})
+    }
+    function consume(name,msg){
+      var id=msg.obj.data.id
+      attempts[id]=(attempts[id]||0)+1
+      if(id%100==0 && attempts[id]==1) throw "transient"
+      if(seen[id]) throw "duplicate"
+      seen[id]=true
+      send()
+      if(id%1000==0){
+        // The baseline has no terminal state. The harness must explicitly quarantine.
+        if(legacy) {global.__oJobQueue.delete(msg.idx); quarantined++}
+        throw "permanent"
+      }
+      completed++
+      return {}
+    }
+    manager({queuePeriod:1,queueTimeout:1,workers:1,maxRetries:1,backoffMs:0},consume,FixtureThreads,()=>{throw "idle"})
+    send()
+    if(legacy){
+      try {loop()} catch(e){if(e!="idle")throw e}
+    }else{
+      var s
+      try {s=global.oJobQueue.wait(false,900000)}
+      finally {if(!global.oJobQueue.wait(true,30000).complete)throw "Shutdown failed"}
+      if(!s.complete || s.retries!=100 || s.errors || s.dead!=10)throw JSON.stringify(s)
+      quarantined=$ch(s.deadLetterChannel).size()
+      $ch(s.deadLetterChannel).unsetAll(["idx"],$ch(s.deadLetterChannel).getAll())
+    }
+    if(completed!=9990 || quarantined!=10 || global.__oJobQueue.size() || Object.keys(seen).length!=total)
+      throw JSON.stringify([sent,completed,quarantined])
+    return completed+quarantined
+  })
+  print("QUEUE DONE")
+}

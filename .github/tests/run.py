@@ -11,6 +11,7 @@ def run(file):
         print(p.stdout.decode(errors='replace'), flush=True)
         expected = {
             'compatibility.js': b'PASS compatibility',
+            'queue.js': b'PASS queue',
             'parallel.js': b'PASS parallel',
             'common.js': b'PASS common',
             'legacy.yaml': b'[{"N":7}]',
