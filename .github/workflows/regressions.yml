@@ -1,0 +1,27 @@
+name: Local regressions
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dist: stable
+            version: '20251115'
+          - dist: stable
+          - dist: nightly
+    steps:
+      - uses: actions/checkout@v4
+      - uses: openaf/action-setup@v2
+        with:
+          dist: ${{ matrix.dist }}
+          version: ${{ matrix.version }}
+      - name: Run self-contained fixtures
+        run: |
+          export PATH="/tmp/oaf:$PATH"
+          oaf -c 'print(getVersion())' | tee /tmp/version
+          if [ -n "${{ matrix.version }}" ]; then grep -Fx "${{ matrix.version }}" /tmp/version; fi
+          python3 .github/tests/run.py behavior-regressions.js runtime-regressions.js io-ssh-regressions.js legacy.yaml

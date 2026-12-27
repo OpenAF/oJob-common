@@ -1,0 +1,84 @@
+ow.loadOJob()
+ow.loadServer()
+var root = (getEnv("SOURCE") || ".") + "/", mode = getEnv("MODE") || "base"
+var modules = io.readFileYAML(root+".package.yaml").files.filter(f=>/^oJob.*yaml$/.test(f)).sort()
+function inventory() {
+  var rows=[]
+  modules.forEach(function(file){
+    var m=io.readFileYAML(root+file)
+    ;(m.jobs||[]).forEach(function(j){
+      var code=String(j.exec||"")
+      rows.push({file:file,name:j.name,shortcut:(j.typeArgs||{}).shortcut,help:j.help,
+        args:Array.from(new Set((code.match(/\bargs\.\w+/g)||[]))).sort(),
+        writes:Array.from(new Set(code.match(/\bargs\.\w+\s*=(?!=)/g)||[])).sort(),
+        from:j.from,to:j.to,deps:j.deps,include:m.include,opacks:(m.ojob||{}).opacks})
+    })
+  })
+  return rows
+}
+function body(file,name,extra) {
+  return new Function("args",extra||"unused",io.readFileYAML(root+"oJob"+file+".yaml").jobs.filter(j=>j.name==name)[0].exec)
+}
+var pools=java.lang.management.ManagementFactory.getMemoryPoolMXBeans().toArray()
+function measure(label,n,fn) {
+  for(var i=-1;i<3;i++){
+    java.lang.System.gc()
+    for(var p of pools) p.resetPeakUsage()
+    var t=nowNano(), count=fn(), ms=(nowNano()-t)/1e6, peak=0
+    for(var p of pools) if(String(p.getType()).startsWith("Heap")) peak+=Number(p.getPeakUsage().getUsed())
+    if(count!==n) throw label+" expected "+n+" got "+count
+    print("SAMPLE "+JSON.stringify([label,n,i,ms,peak]))
+  }
+}
+print(getVersion()+" "+java.lang.System.getProperty("java.version")+" "+java.lang.Runtime.getRuntime().maxMemory())
+if(mode=="inventory") io.writeFileJSON(getEnv("DEST"),inventory())
+if(mode=="base" || mode=="final"){
+  measure("inventory",modules.length,()=>{print(inventory().length);return modules.length})
+  var net=body("Net","NET Port test","ow"), mock={loadFormat:function(){},format:{testPort:()=>true}}
+  function ports(enabled){
+    var a={host:"local",port:80}
+    if(enabled) a.observe="bench"
+    for(var k=0;k<100000;k++) net(a,mock)
+    return a.__netPortTest.local[80]?k:0
+  }
+  measure("disabled",100000,()=>ports(false))
+  if(mode=="final") measure("enabled",100000,()=>ports(true))
+  var shell=body("Basics","oJob sh","sh")
+  ;[100,1000].forEach(n=>{
+    var cmds=Array(n).fill("true")
+    function run(width){
+      var a={cmd:cmds,quiet:true}
+      if(width) {a.maxConcurrency=width;a.detailed=true;a.continueOnError=true}
+      shell(a,function(){sleep(2);return {stdout:"x",stderr:"",exitcode:0}})
+      return a.stdout.length
+    }
+    measure("serial",n,()=>run())
+    if(mode=="final") measure("parallel",n,()=>run(8))
+  })
+}
+if(mode=="sql" || mode=="stream"){
+  var db=new DB("jdbc:h2:mem:bench","sa",""), sql=body("SQL","SQL Result")
+  ow.oJob.output=function(){}
+  db.u("create table t(x bigint)")
+  ;[10000,100000,1000000].forEach(n=>{
+    measure(mode,n,()=>{
+      var rows=0,a={_db:db,sql:"select x, cast(x as varchar) as label from system_range(1,"+n+")"}
+      if(mode=="stream"){a.chunkSize=512;a.consume=chunk=>{rows+=chunk.length}}
+      sql(a)
+      return mode=="stream"?rows:a.output.length
+    })
+    measure(mode=="stream"?"batch":"individual",n,()=>{
+      db.u("truncate table t")
+      if(mode=="stream"){
+        var block=Array.from({length:1000},(_,i)=>[i])
+        for(var i=0;i<n;i+=1000) sql({_db:db,sql:"insert into t values(?)",batchParams:block,batchSize:500,execute:true,transaction:"external"})
+      } else {
+        for(var i=0;i<n;i++) db.u("insert into t values("+i%1000+")")
+      }
+      db.commit()
+      return Number(db.q("select count(*) as c from t").results[0].C)
+    })
+  })
+  db.close()
+}
+print("DONE")

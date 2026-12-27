@@ -1,0 +1,20 @@
+include:
+- oJobBasics.yaml
+- oJobSQL.yaml
+todo:
+- name: oJob Set
+  args:
+    name: global.compatFixture
+    value: preserved
+- name: SQL
+  args:
+    DBURL: jdbc:h2:mem:compat
+    DBUser: sa
+    DBPass: ""
+    sql: select 7 as n
+- Verify legacy
+jobs:
+- name: Verify legacy
+  exec: |
+    if (global.compatFixture != "preserved") throw "Legacy output changed"
+    print("PASS legacy")
