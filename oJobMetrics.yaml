@@ -1,0 +1,25 @@
+jobs:
+- name: oJob Metrics Snapshot
+  help:
+    text: Publish common counters to ow.oJob and return a snapshot.
+    returns:
+    - name: output
+      desc: (Array) Counter records
+  exec: args.output = require("ojob-observe.js").snapshot(false)
+- name: oJob Metrics Report
+  help: Print common counters using the oJob output formatter.
+  exec: |
+    args.output = require("ojob-observe.js").snapshot(false)
+    ow.oJob.output(args.output,args)
+- name: oJob Metrics Reset
+  help: Return and clear all common counters.
+  exec: args.output = require("ojob-observe.js").snapshot(true)
+- name: oJob Metrics Export
+  help:
+    text: Export common counters.
+    expects:
+    - name: format
+      desc: (String) json (default), prometheus or channel
+    - name: channel
+      desc: (String) Existing destination for channel output
+  exec: args.output = require("ojob-observe.js").exportRows(args)

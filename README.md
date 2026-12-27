@@ -1972,3 +1972,17 @@ JVMs are not an untrusted-code sandbox. Expectations and selective job mocks use
 `ow.test.ojob` semantics. Existing `oJob Test`, assertions and report jobs remain
 available. `oJob Test sh` executes its command through `testExternally`, and
 `oJob Test Results` reports public numeric profile snapshots.
+
+## Optional common metrics
+
+Include oJobMetrics.yaml and set `observe: imports` on SQL Result (or SQL),
+SSH Exec/Send file/Get file, oJob sh, IO CP File, NET Port test, oJob Ch Wait
+For Jobs or oJob Queue Add. Use a short non-sensitive identifier. A series
+counts job invocations, successes, failures, elapsed milliseconds, processed
+items, bytes where known (file copy), retries and last success/failure epoch
+milliseconds. oJob Metrics Snapshot publishes to ow.oJob metrics and returns
+`output`. oJob Metrics Report prints it. oJob Metrics Export accepts
+`format: json`, `prometheus` (when OpenMetrics is available), or `channel`
+with an existing `channel`. oJob Metrics Reset clears only these series.
+Legacy SQL `metric` remains independent and retains its exception strings,
+which can contain query details. Only export the common series for safe telemetry.

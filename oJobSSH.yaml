@@ -56,114 +56,121 @@ jobs:
         - args.prefix    (Boolean)  Should use a prefix for each output line if quiet is false (default is false)
         - args.prefixLog (Boolean)  Determines that the prefix will use log instead of print (default is false)   
         - args.parallel  (Boolean)  Executes over chHosts in parallel (default is false)
-    exec        : >
-      plugin("SSH");
-      var iio = !args.quiet;
-      if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
-      if (isUnDef(args.parallel)) args.parallel = false;
-      if (args.prefix && !args.quiet) {
-        iio = false;
-        ow.loadFormat();
-        if (args.prefixLog) 
-          cmdf = ow.format.streamSHLog((f) => { return args.prefix + " | " + f; });
-        else
-          cmdf = ow.format.streamSH((f) => { return args.prefix + " | " + f; });
-      }
-
-      if (isDef(args.chHosts)) {
-         args.stdout = "";
-         args.stderr = "";
-         var tfunc = function(r) {
-            var cmdf;
-            if (args.prefix && !args.quiet) {
-              iio = false;
-              ow.loadFormat();
-              if (args.prefixLog) 
-                cmdf = ow.format.streamSHLog((f) => { return (isDef(r.name) ? r.name : r.host + ":" + r.port) + " | " + f; });
-              else
-                cmdf = ow.format.streamSH((f) => { return (isDef(r.name) ? r.name : r.host + ":" + r.port) + " | " + f; });
-            }
-            if (isUnDef(r.port)) r.port = 22;
-            if (isUnDef(r.stdin)) r.stdin = "";
-            if (isUnDef(args.exitcode)) args.exitcode = 0;
-
-            var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
-            try {
-              if (iio) log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "]");
-              if (isArray(args.cmd)) {
-                 for(var i in args.cmd) {
-                   var res;
-                   if (!args.sudo)
-                      res = s.exec(templify(args.cmd[i], args), args.stdin, iio, void 0, true, cmdf);
-                   else
-                      res = s.execSudo(templify(args.cmd[i], args), args.sudo, args.stdin, iio, void 0, true, cmdf);
-                   args.stdout += res.stdout;
-                   args.stderr += res.stderr;
-                   if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd[i] + "'): " + res.exitcode;
-                 }
-              } else {
-                 var res;
-                 if (!args.sudo)
-                    res = s.exec(templify(args.cmd, args), args.stdin, iio, void 0, true, cmdf);
-                 else
-                    res = s.execSudo(templify(args.cmd, args), args.sudo, args.stdin, iio, void 0, true, cmdf);
-                 args.stdout += res.stdout;
-                 args.stderr += res.stderr;
-                 if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd + "'): " + res.exitcode;
-              }
-            } finally {
-              s.close();
-            }
-         }
-         if (args.parallel) 
-          $from($ch(args.chHosts).getAll()).pselect(tfunc);
-         else
-          $from($ch(args.chHosts).getAll()).select(tfunc);
-      } else {
-        var cmdf;
+    exec        : |
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "ssh") : null
+      try {
+        plugin("SSH");
+        var iio = !args.quiet;
+        if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
+        if (isUnDef(args.parallel)) args.parallel = false;
         if (args.prefix && !args.quiet) {
           iio = false;
           ow.loadFormat();
-          if (args.prefixLog) 
-            cmdf = ow.format.streamSHLog((f) => { return (isDef(args.name) ? args.name : args.host + ":" + args.port) + " | " + f; });
+          if (args.prefixLog)
+            cmdf = ow.format.streamSHLog((f) => { return args.prefix + " | " + f; });
           else
-            cmdf = ow.format.streamSH((f) => { return (isDef(args.name) ? args.name : args.host + ":" + args.port) + " | " + f; });
+            cmdf = ow.format.streamSH((f) => { return args.prefix + " | " + f; });
         }
-        if (isUnDef(args.port)) args.port = 22;
-        if (isUnDef(args.stdin)) args.stdin = "";
-        if (isUnDef(args.exitcode)) args.exitcode = 0;
 
-        var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
-        try {
-          if (iio) log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "]");
-          args.stdout = "";
-          args.stderr = "";
+        if (isDef(args.chHosts)) {
+           args.stdout = "";
+           args.stderr = "";
+           var tfunc = function(r) {
+              var cmdf;
+              if (args.prefix && !args.quiet) {
+                iio = false;
+                ow.loadFormat();
+                if (args.prefixLog)
+                  cmdf = ow.format.streamSHLog((f) => { return (isDef(r.name) ? r.name : r.host + ":" + r.port) + " | " + f; });
+                else
+                  cmdf = ow.format.streamSH((f) => { return (isDef(r.name) ? r.name : r.host + ":" + r.port) + " | " + f; });
+              }
+              if (isUnDef(r.port)) r.port = 22;
+              if (isUnDef(r.stdin)) r.stdin = "";
+              if (isUnDef(args.exitcode)) args.exitcode = 0;
 
-          if (isArray(args.cmd)) {
-            for (var i in args.cmd) {
+              var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
+              try {
+                if (iio) log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "]");
+                if (isArray(args.cmd)) {
+                   for(var i in args.cmd) {
+                     var res;
+                     if (!args.sudo)
+                        res = s.exec(templify(args.cmd[i], args), args.stdin, iio, void 0, true, cmdf);
+                     else
+                        res = s.execSudo(templify(args.cmd[i], args), args.sudo, args.stdin, iio, void 0, true, cmdf);
+                     args.stdout += res.stdout;
+                     args.stderr += res.stderr;
+                     if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd[i] + "'): " + res.exitcode;
+                   }
+                } else {
+                   var res;
+                   if (!args.sudo)
+                      res = s.exec(templify(args.cmd, args), args.stdin, iio, void 0, true, cmdf);
+                   else
+                      res = s.execSudo(templify(args.cmd, args), args.sudo, args.stdin, iio, void 0, true, cmdf);
+                   args.stdout += res.stdout;
+                   args.stderr += res.stderr;
+                   if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd + "'): " + res.exitcode;
+                }
+              } finally {
+                s.close();
+              }
+           }
+           if (args.parallel)
+            $from($ch(args.chHosts).getAll()).pselect(tfunc);
+           else
+            $from($ch(args.chHosts).getAll()).select(tfunc);
+        } else {
+          var cmdf;
+          if (args.prefix && !args.quiet) {
+            iio = false;
+            ow.loadFormat();
+            if (args.prefixLog)
+              cmdf = ow.format.streamSHLog((f) => { return (isDef(args.name) ? args.name : args.host + ":" + args.port) + " | " + f; });
+            else
+              cmdf = ow.format.streamSH((f) => { return (isDef(args.name) ? args.name : args.host + ":" + args.port) + " | " + f; });
+          }
+          if (isUnDef(args.port)) args.port = 22;
+          if (isUnDef(args.stdin)) args.stdin = "";
+          if (isUnDef(args.exitcode)) args.exitcode = 0;
+
+          var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
+          try {
+            if (iio) log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "]");
+            args.stdout = "";
+            args.stderr = "";
+
+            if (isArray(args.cmd)) {
+              for (var i in args.cmd) {
+                var res;
+                if (!args.sudo)
+                  res = s.exec(templify(args.cmd[i], args), args.stdin, iio, void 0, true, cmdf);
+                else
+                  res = s.execSudo(templify(args.cmd[i], args), args.sudo, args.stdin, iio, void 0, true, cmdf);
+                args.stdout += res.stdout;
+                args.stderr += res.stderr;
+                if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd[i] + "'): " + res.exitcode;
+              }
+            } else {
               var res;
               if (!args.sudo)
-                res = s.exec(templify(args.cmd[i], args), args.stdin, iio, void 0, true, cmdf);
+                res = s.exec(templify(args.cmd, args), args.stdin, iio, void 0, true, cmdf);
               else
-                res = s.execSudo(templify(args.cmd[i], args), args.sudo, args.stdin, iio, void 0, true, cmdf);
+                res = s.execSudo(templify(args.cmd, args), args.sudo, args.stdin, iio, void 0, true, cmdf);
               args.stdout += res.stdout;
               args.stderr += res.stderr;
-              if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd[i] + "'): " + res.exitcode;
+              if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd + "'): " + res.exitcode;
             }
-          } else {
-            var res;
-            if (!args.sudo)
-              res = s.exec(templify(args.cmd, args), args.stdin, iio, void 0, true, cmdf);
-            else
-              res = s.execSudo(templify(args.cmd, args), args.sudo, args.stdin, iio, void 0, true, cmdf);
-            args.stdout += res.stdout;
-            args.stderr += res.stderr;
-            if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd + "'): " + res.exitcode;
+          } finally {
+            s.close();
           }
-        } finally {
-          s.close();
         }
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
       }
+      if (finishMetric) finishMetric(true, 1)
 
   # Copies files over SSH
   - name        : SSH Send file
@@ -177,33 +184,40 @@ jobs:
         - args.login    (String)   The SSH login
         - args.pass     (String)   The SSH pass
         - args.key      (String)   The path to a SSH key file
-    exec        : >
-      plugin("SSH");
-      if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
+    exec        : |
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "ssh") : null
+      try {
+        plugin("SSH");
+        if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
 
-      if (isDef(args.chHosts)) {
-         $from($ch(args.chHosts).getAll()).select(function(r) {
-            if (isUnDef(r.port)) r.port = 22;
+        if (isDef(args.chHosts)) {
+           $from($ch(args.chHosts).getAll()).select(function(r) {
+              if (isUnDef(r.port)) r.port = 22;
 
-            var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
-            try {
-              log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "] Copying '" + args.source + "' to '" + args.target + "'");
-              s.put(args.source, args.target);
-            } finally {
-              s.close();
-            }
-         })
-      } else {
-        if (isUnDef(args.port)) args.port = 22;
+              var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
+              try {
+                log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "] Copying '" + args.source + "' to '" + args.target + "'");
+                s.put(args.source, args.target);
+              } finally {
+                s.close();
+              }
+           })
+        } else {
+          if (isUnDef(args.port)) args.port = 22;
 
-        var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
-        try {
-          log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "] Copying '" + args.source + "' to '" + args.target + "'");
-          s.put(args.source, args.target);
-        } finally {
-          s.close();
+          var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
+          try {
+            log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "] Copying '" + args.source + "' to '" + args.target + "'");
+            s.put(args.source, args.target);
+          } finally {
+            s.close();
+          }
         }
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
       }
+      if (finishMetric) finishMetric(true, 1)
 
   # Retrieves remote files over SSH
   - name        : SSH Get file
@@ -217,30 +231,37 @@ jobs:
         - args.login    (String)   The SSH login
         - args.pass     (String)   The SSH pass
         - args.key      (String)   The path to a SSH key file
-    exec        : >
-      plugin("SSH");
-      if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
+    exec        : |
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "ssh") : null
+      try {
+        plugin("SSH");
+        if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
 
-      if (isDef(args.chHosts)) {
-         $from($ch(args.chHosts).getAll()).select(function(r) {
-            if (isUnDef(r.port)) r.port = 22;
+        if (isDef(args.chHosts)) {
+           $from($ch(args.chHosts).getAll()).select(function(r) {
+              if (isUnDef(r.port)) r.port = 22;
 
-            var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
-            try {
-              log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "] Getting '" + args.source + "' to '" + args.target + "'");
-              s.get(args.source, args.target);
-            } finally {
-              s.close();
-            }
-         })
-      } else {
-        if (isUnDef(args.port)) args.port = 22;
+              var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
+              try {
+                log("[" + (isDef(r.name) ? r.name : r.host + ":" + r.port) + "] Getting '" + args.source + "' to '" + args.target + "'");
+                s.get(args.source, args.target);
+              } finally {
+                s.close();
+              }
+           })
+        } else {
+          if (isUnDef(args.port)) args.port = 22;
 
-        var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
-        try {
-          log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "] Getting '" + args.source + "' to '" + args.target + "'");
-          s.get(args.source, args.target);
-        } finally {
-          s.close();
+          var s = new SSH(args.host, args.port, args.login, args.pass, args.key, true);
+          try {
+            log("[" + (isDef(args.name) ? args.name : args.host + ":" + args.port) + "] Getting '" + args.source + "' to '" + args.target + "'");
+            s.get(args.source, args.target);
+          } finally {
+            s.close();
+          }
         }
-      }      
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
+      }
+      if (finishMetric) finishMetric(true, 1)

@@ -2,7 +2,14 @@ jobs:
 # --------------------
 - name: oJob Queue Add
   exec: |
-    global.oJobQueue.add(args);
+    var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "queue") : null
+    try {
+      global.oJobQueue.add(args);
+    } catch (error) {
+      if (finishMetric) finishMetric(false)
+      throw error
+    }
+    if (finishMetric) finishMetric(true, 1)
 
 # -----------------------
 - name: oJob Queue Delete

@@ -16,64 +16,64 @@ jobs:
     help    : 
       text: Use internally by oJobSQL
     exec    : |
-      if (isUnDef(args.sql))     throw "Please specify a query to run with sql=select\ user\ from\ dual";
-      args.format = _$(args.format, "format").default("pm");
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "sql") : null
+      try {
+        if (isUnDef(args.sql))     throw "Please specify a query to run with sql=select\ user\ from\ dual";
+        args.format = _$(args.format, "format").default("pm");
 
-      var _res, _met = { }
-      if (isDef(args.metric)) {
-        _met = _$(ow.oJob.getMetric(args.metric)).isMap().default({})
-      }
+        var _res, _met = { }
 
-      if (args.execute) {
-         args._db.rollback();
-         try {
-           var t = now()
-           _res = args._db.u(args.sql);
-           args._db.commit();
-           _met.updateAccTimeMs = _$(_met.updateAccTimeMs).isNumber().default(0) + 1
-           _met.updateRows      = _$(_met.updateRows).isNumber().default(0) + Number(_res)
-           _met.updateSQL       = _$(_met.updateSQL).isNumber().default(0) + 1
-           _met.successful      = _$(_met.successful).isNumber().default(0) + 1
-         } catch(e) {
+        if (args.execute) {
            args._db.rollback();
-           _met.error = _$(_met.error).isNumber().default(0) + 1
-           _met.exception   = String(e)
-           throw e;
-         } finally {
-            if (isDef(args.metric)) {
-              _met.id          = args.metric
-              _met.type        = "sql"
-              ow.oJob.setMetric(args.metric, _met)
-            }
-         }
-      } else {
-         args._db.rollback();
-         try {
-           var t = now()
-           _res = args._db.q(args.sql).results;
-           args._db.commit();
-           _met.queryAccTimeMs = _$(_met.queryAccTimeMs).isNumber().default(0) + 1
-           _met.queryRows      = _$(_met.queryRows).isNumber().default(0) + (isArray(_res) ? _res.length : 0)
-           _met.querySQL       = _$(_met.querySQL).isNumber().default(0) + 1
-           _met.successful     = _$(_met.successful).isNumber().default(0) + 1
-         } catch(e) {
+           try {
+             var t = now()
+             _res = args._db.u(args.sql);
+             args._db.commit();
+             _met.updateAccTimeMs = _$(_met.updateAccTimeMs).isNumber().default(0) + (now() - t)
+             _met.updateRows      = _$(_met.updateRows).isNumber().default(0) + Number(_res)
+             _met.updateSQL       = _$(_met.updateSQL).isNumber().default(0) + 1
+             _met.successful      = _$(_met.successful).isNumber().default(0) + 1
+           } catch(e) {
+             args._db.rollback();
+             _met.error = _$(_met.error).isNumber().default(0) + 1
+             _met.exception   = String(e)
+             throw e;
+           } finally {
+              if (isDef(args.metric)) {
+                require("ojob-observe.js").sql(args.metric,_met)
+              }
+           }
+        } else {
            args._db.rollback();
-           _met.error = _$(_met.error).isNumber().default(0) + 1
-           _met.exception   = String(e)
-           throw e;
-         } finally {
-            if (isDef(args.metric)) {
-              _met.id          = args.metric
-              _met.type        = "sql"
-              ow.oJob.setMetric(args.metric, _met)
-            }
-         }
+           try {
+             var t = now()
+             _res = args._db.q(args.sql).results;
+             args._db.commit();
+             _met.queryAccTimeMs = _$(_met.queryAccTimeMs).isNumber().default(0) + (now() - t)
+             _met.queryRows      = _$(_met.queryRows).isNumber().default(0) + (isArray(_res) ? _res.length : 0)
+             _met.querySQL       = _$(_met.querySQL).isNumber().default(0) + 1
+             _met.successful     = _$(_met.successful).isNumber().default(0) + 1
+           } catch(e) {
+             args._db.rollback();
+             _met.error = _$(_met.error).isNumber().default(0) + 1
+             _met.exception   = String(e)
+             throw e;
+           } finally {
+              if (isDef(args.metric)) {
+                require("ojob-observe.js").sql(args.metric,_met)
+              }
+           }
+        }
+
+        args.output = _res;
+
+        if (isUnDef(args.__format) && isDef(args.format)) args.__format = args.format;
+        ow.oJob.output(args.output, args);
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
       }
-
-      args.output = _res;
-
-      if (isUnDef(args.__format) && isDef(args.format)) args.__format = args.format;
-      ow.oJob.output(args.output, args);
+      if (finishMetric) finishMetric(true, isArray(_res) ? _res.length : Number(_res))
 
   # ---------
   - name: SQL 
@@ -109,9 +109,6 @@ jobs:
       if (isUnDef(args.format))  args.format = "json";
 
       var t = now(), _met = { }
-      if (isDef(args.metric)) {
-        _met = _$(ow.oJob.getMetric(args.metric)).isMap().default({})
-      }
 
       try {
         if (isDef(args.DBDriver)) 
@@ -127,9 +124,7 @@ jobs:
         throw e
       } finally {
         if (isDef(args.metric)) {
-          _met.id          = args.metric
-          _met.type        = "sql"
-          ow.oJob.setMetric(args.metric, _met)
+          require("ojob-observe.js").sql(args.metric,_met)
         }
       }
 

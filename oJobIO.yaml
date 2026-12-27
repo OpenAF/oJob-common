@@ -95,11 +95,18 @@ jobs:
         - source  (String)  A source to copy from.
         - target  (String)  A target to copy to.
     exec: |
-      _$(args.source).isString().$_("A source to copy from needs to be provided.");
-      _$(args.target).isString().$_("A target to copy to needs to be provided.");
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "io") : null
+      try {
+        _$(args.source).isString().$_("A source to copy from needs to be provided.");
+        _$(args.target).isString().$_("A target to copy to needs to be provided.");
 
-      io.cp(args.source, args.target);
- 
+        io.cp(args.source, args.target);
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
+      }
+      if (finishMetric) finishMetric(true, 1, Number(new java.io.File(args.target).length()))
+
   #####################
   - name: IO List files
     help: >

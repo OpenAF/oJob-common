@@ -60,4 +60,11 @@ jobs:
          name    (String) The channel name
          timeout (Number) Optionally provide a timeout for the wait in ms 
     exec: |
-      $ch(args.name).waitForJobs(args.timeout);
+      var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "channel") : null
+      try {
+        $ch(args.name).waitForJobs(args.timeout);
+      } catch (error) {
+        if (finishMetric) finishMetric(false)
+        throw error
+      }
+      if (finishMetric) finishMetric(true, 1)

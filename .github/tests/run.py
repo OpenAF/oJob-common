@@ -9,7 +9,7 @@ def run(file):
     try:
         p = subprocess.run(cmd+[str(file)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         print(p.stdout.decode(errors='replace'), flush=True)
-        if (file.name == 'legacy.yaml' and b'[{"N":7}]' not in p.stdout) or b'Error while executing operation' in p.stdout or (file.suffix == '.yaml' and b'PASS ' not in p.stdout):
+        if (file.name == 'common.js' and b'PASS common' not in p.stdout) or (file.name == 'legacy.yaml' and b'[{"N":7}]' not in p.stdout) or b'Error while executing operation' in p.stdout or (file.suffix == '.yaml' and b'PASS ' not in p.stdout):
             p.returncode = 1
         print('SUITE', file.name, p.returncode, flush=True)
         return p.returncode
