@@ -447,6 +447,8 @@ jobs:
 
         cmd     (String)  The command to launch the process (mandatory)
         console (Boolean) Defines if stdout/stderr should be printed or not (defaults to true)
+        maxProcesses (Number) Wait for a free process slot before launching (default unlimited).
+        processTimeout (Number) Optional shell timeout in milliseconds.
         success (String)  Code to execute as a function in case of success. Receives a "res" map from executing a sh function.
         error   (String)  Code to execute as a function in case of error. Receives a "e" exception and a "cmd" with the original cmd argument.
 
@@ -456,29 +458,35 @@ jobs:
       args.success  = _$(args.success).isString("args.success needs to be a string.").default(void 0);
       args.error    = _$(args.error).isString("args.error needs to be a string.").default("logErr(\"Process error '\" + cmd + \"': \" + String(e))");
 
-      var promise
-      sync(function() {
-        global.__ojobProc = _$(global.__ojobProc).isArray("Global __ojobProc needs to be an array.").default([])
-        if (!global.__ojobProcStats) global.__ojobProcStats={succeeded:0,failed:0}
-        promise=$do(function() {
-          var ok=false
-          try {
-            var res=sh(templify(args.cmd,args),void 0,args.processTimeout,args.console,void 0,true)
-            if (isDef(args.success)) (new Function("res",args.success))(res)
-            ok=true
-          } catch(e) {
-            try { (new Function("e","cmd",args.error))(e,args.cmd) }
-            catch(err) { logErr("Process error callback failed: "+String(err)) }
-          } finally {
-            sync(function() {
-              global.__ojobProcStats[ok ? "succeeded" : "failed"]++
-              var index=global.__ojobProc.indexOf(promise)
-              if (index>=0) global.__ojobProc.splice(index,1)
-            },global)
-          }
-        })
-        global.__ojobProc.push(promise)
-      },global)
+      var promise, limit=args.maxProcesses
+      if (isDef(limit) && (typeof limit!="number" || !isFinite(limit) || limit<1 || Math.floor(limit)!=limit))
+        throw "Invalid maxProcesses"
+      do {
+        sync(function() {
+          global.__ojobProc = _$(global.__ojobProc).isArray("Global __ojobProc needs to be an array.").default([])
+          if (isDef(limit) && global.__ojobProc.length>=limit) return
+          if (!global.__ojobProcStats) global.__ojobProcStats={succeeded:0,failed:0}
+          promise=$do(function() {
+            var ok=false
+            try {
+              var res=sh(templify(args.cmd,args),void 0,args.processTimeout,args.console,void 0,true)
+              if (isDef(args.success)) (new Function("res",args.success))(res)
+              ok=true
+            } catch(e) {
+              try { (new Function("e","cmd",args.error))(e,args.cmd) }
+              catch(err) { logErr("Process error callback failed: "+String(err)) }
+            } finally {
+              sync(function() {
+                global.__ojobProcStats[ok ? "succeeded" : "failed"]++
+                var index=global.__ojobProc.indexOf(promise)
+                if (index>=0) global.__ojobProc.splice(index,1)
+              },global)
+            }
+          })
+          global.__ojobProc.push(promise)
+        },global)
+        if (!promise) sleep(10,true)
+      } while (!promise)
 
   - name: oJob Process Status
     help: Return active process count and cumulative callback outcomes.

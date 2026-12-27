@@ -62,4 +62,12 @@ processJob("Wait")({})
 var state={}
 processJob("Status")(state)
 check(!state.output.active && state.output.failed==20 && global.processErrors.get()==20,"process cleanup")
+var exceeded=new java.util.concurrent.atomic.AtomicBoolean(false)
+for(var i=0;i<8;i++) launch({cmd:"fixture",maxProcesses:2},function(){
+  if(active.incrementAndGet()>2)exceeded.set(true)
+  try { sleep(20); return {exitcode:0} } finally {active.decrementAndGet()}
+})
+processJob("Wait")({})
+processJob("Status")(state)
+check(!exceeded.get() && state.output.succeeded==8 && !state.output.active,"process limit")
 print("PASS queue")

@@ -2057,7 +2057,9 @@ oJob Queue Status reports active workers and totals. Drain waits for idle
 and Stop stops claims, lets running work finish and leaves unclaimed entries
 for restart. Both return `output.complete` and accept `timeout` in ms
 (default 60000). Stop producers before draining. An elapsed wait does not
-cancel a running command. For oJob Process Launch, optional `processTimeout`
+cancel a running command. For oJob Process Launch, set `maxProcesses` on each producer to wait
+for capacity before starting a process. Avoid recursive launches from
+callbacks at capacity. Optional `processTimeout`
 passes through to sh. Process Wait waits for the current snapshot, and
 Process Status reports active, succeeded and failed counts. Counts describe
 callback completion, preserving legacy handling of nonzero exit codes.
