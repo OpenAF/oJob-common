@@ -43,7 +43,11 @@ if(mode=="base" || mode=="final" || mode=="workers"){
     return a.__netPortTest.local[80]?k:0
   }
   measure("disabled",100000,()=>ports(false))
-  if(mode=="final") measure("enabled",100000,()=>ports(true))
+  if(mode=="final") {
+    measure("enabled",100000,()=>ports(true))
+    var metric=require("ojob-observe.js").snapshot(true)[0]
+    if(metric.count!=400000 || metric.failure!=0) throw "Incorrect metric count"
+  }
   }
   var shell=body("Basics","oJob sh","sh")
   ;[100,1000].forEach(n=>{
@@ -92,7 +96,6 @@ if(mode=="sql" || mode=="stream"){
   })
   db.close()
 }
-print("DONE")
 if(mode=="queue" || mode=="legacyQueue"){
   var source=io.readFileYAML(root+"oJobQueue.yaml").jobs.filter(j=>j.name=="oJob Queue Manager")[0].exec
   var manager=new Function("args","oJobRunJob","Threads","sleep",source)
@@ -140,3 +143,22 @@ if(mode=="queue" || mode=="legacyQueue"){
   })
   print("QUEUE DONE")
 }
+if(mode=="catalogue"){
+  var util=require("ojob-catalogue.js"), last
+  measure("inventory",modules.length,()=>{print(inventory().length);return modules.length})
+  measure("catalogue",modules.length,()=>{
+    last=JSON.parse(util.render({root:root},false))
+    return last.modules.length
+  })
+  measure("validate",modules.length,()=>{
+    var r=JSON.parse(util.render({root:root},true))
+    if (r.checked!=last.jobs.length) throw "incomplete"
+    return last.modules.length
+  })
+  var coverage={jobs:last.jobs.length,diagnostics:last.issues.length}
+  ;["help","arguments","outputs","effects","capabilities","example","shortcut"].forEach(k=>{
+    coverage[k]=last.jobs.filter(j=>!!j[k] && (!isArray(j[k]) || j[k].length>0)).length
+  })
+  print(JSON.stringify(coverage))
+}
+print("DONE")

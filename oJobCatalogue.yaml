@@ -1,0 +1,29 @@
+jobs:
+- name: oJob Catalogue
+  help:
+    text: Describe packaged jobs without loading or running their definitions.
+    expects:
+    - name: root
+      desc: (String) Directory containing .package.yaml
+    - name: files
+      desc: (Array) Explicit local YAML filenames relative to root
+    - name: format
+      desc: (String) json, yaml, markdown or schema
+    returns:
+    - name: output
+      desc: (String) Formatted catalogue
+  exec: args.output = require("ojob-catalogue.js").render(args,false)
+- name: oJob Validate
+  help:
+    text: Statically inspect job definitions and optional invocations.
+    expects:
+    - name: config
+      desc: (Map) Workflow with a todo array
+    - name: strict
+      desc: (Boolean) Throw on diagnostics, default false
+    - name: format
+      desc: (String) json, yaml or markdown
+    returns:
+    - name: output
+      desc: (String) Formatted validation report
+  exec: args.output = require("ojob-catalogue.js").render(args,true)

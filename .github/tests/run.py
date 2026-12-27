@@ -10,6 +10,7 @@ def run(file):
         p = subprocess.run(cmd+[str(file)], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         print(p.stdout.decode(errors='replace'), flush=True)
         expected = {
+            'catalogue.js': b'PASS catalogue',
             'compatibility.js': b'PASS compatibility',
             'queue.js': b'PASS queue',
             'parallel.js': b'PASS parallel',

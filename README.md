@@ -2061,3 +2061,28 @@ cancel a running command. For oJob Process Launch, optional `processTimeout`
 passes through to sh. Process Wait waits for the current snapshot, and
 Process Status reports active, succeeded and failed counts. Counts describe
 callback completion, preserving legacy handling of nonzero exit codes.
+
+## Catalogue and validation
+
+Run `ojob examples/common.yaml` from the checkout for a local H2 example.
+Include oJobCatalogue.yaml independently for oJob Catalogue or oJob Validate.
+Both return formatted text in `args.output`. Select `format` from `json`
+(default), `yaml` or `markdown`. Catalogue also supports `schema` for JSON
+Schema describing named invocations. Supply `root` for a different checkout
+or `files` for a closed set of local modules. Validation optionally checks
+a `config` with a `todo` array. Use `strict: true` to fail on diagnostics.
+
+The reader parses YAML as data. It never follows includes, expands templates,
+registers tools or executes the listed jobs. It uses structured help, checks,
+shortcut mappings, free text, inferred field references and built-in job
+names from the current runtime. Missing metadata means unknown. Inferred
+arguments and writes can include internal state. Dynamic dependencies and
+runtime values require human review. Review side effects before using any
+catalogue entry for IDE, Mini-A or MCP integration.
+
+The email shortcut belongs to oJob Send email. The ignored SQL Result
+declaration supplied only mail fields. HTTP Healthz keeps its historical
+path field and uses uri for routing. JSON test results now honor noProfile
+from the shortcut, with explicit noprofile taking precedence.
+
+See [benchmarks and compatibility](docs/improvements-benchmarks.md).

@@ -1,0 +1,44 @@
+# Run from the checkout root with ojob examples/common.yaml
+include:
+- oJobBasics.yaml
+- oJobSQL.yaml
+- oJobMetrics.yaml
+- oJobCatalogue.yaml
+todo:
+- name: SQL
+  args:
+    DBURL: jdbc:h2:mem:demo
+    DBUser: sa
+    DBPass: ""
+    sql: select x from system_range(1, ?)
+    params: [100]
+    chunkSize: 25
+    consumeJob: Count rows
+    observe: demo
+- oJob Metrics Report
+- name: oJob Parallel
+  args:
+    items: [1,2,3]
+    job: Square
+    maxConcurrency: 2
+    detailed: true
+- name: oJob Validate
+  args:
+    strict: true
+    config:
+      todo:
+      - name: SQL
+        args:
+          DBURL: jdbc:h2:mem:demo
+          DBUser: sa
+          DBPass: ""
+          sql: select 1
+jobs:
+- name: Count rows
+  exec: |
+    print("Chunk " + args.index + " has " + args.rows.length + " rows")
+    args.accepted=true
+- name: Square
+  exec: |
+    args.output=args.item*args.item
+    print(args.output)

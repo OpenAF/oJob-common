@@ -259,6 +259,8 @@ jobs:
     expects:
     - name: file
       desc: If defined will output the JSON content to the provided file (if '-' will output to stdout).
+    - name: noProfile
+      desc: (Boolean) Shortcut spelling. Explicit noprofile takes precedence.
     - name: noprofile
       desc: Boolean flag that if true will not include profile results
     - name: includeLogs
@@ -285,7 +287,7 @@ jobs:
         avg : prof[r].hits ? prof[r].sum / prof[r].hits : __
       }))
     }
-    if (args.noprofile) delete args.results.profile
+    if (isDef(args.noprofile) ? args.noprofile : args.noProfile) delete args.results.profile
 
     var _r = args.results
     if (args.includeLogs && $ch().list().indexOf("__log") >= 0) {
