@@ -411,7 +411,17 @@ jobs:
         if (isArray(args.cmd)) {
           args.stdout = "";
           args.stderr = "";
-          for(var i in args.cmd) {
+          if (args.maxConcurrency !== undefined || args.parallel || args.detailed || args.timeoutMs || args.continueOnError) {
+            require("ojob-parallel.js").commands(args.cmd,args,function(cmd,i,row,deadline) {
+              var timeout=args.timeout
+              if (args.timeoutMs) timeout=Math.max(1,Math.min(timeout || Infinity,Math.ceil((deadline-nowNano())/1e6)))
+              var res=sh(templify(cmd,args),args.stdin,timeout,iio,args.directory,true,cmdf)
+              row.stdout=res.stdout
+              row.stderr=res.stderr
+              row.exitcode=res.exitcode
+              if (res.exitcode!=args.exitcode) throw "Exit code (for command '" + cmd + "'): " + res.exitcode
+            })
+          } else for(var i in args.cmd) {
             var res = sh(templify(args.cmd[i], args), args.stdin, args.timeout, iio, args.directory, true, cmdf);
             args.stdout += res.stdout
             args.stderr += res.stderr;
@@ -582,3 +592,33 @@ jobs:
         var existing = io.readFileYAML(hd);
         io.writeFileYAML(hd, merge(existing, args.settings));
       }
+
+  - name: oJob Parallel
+    help:
+      text: Run a job synchronously per array item or channel record with bounded concurrency.
+      expects:
+      - name: items
+        desc: (Array) Input items, alternatively use channel
+      - name: channel
+        desc: (String) Existing input channel
+      - name: job
+        desc: (String) Job receiving item and index and setting output
+      - name: maxConcurrency
+        desc: (Number) Worker limit, default 1
+      - name: timeoutMs
+        desc: (Number) Cooperative deadline for the group
+      - name: detailed
+        desc: (Boolean) Include status and duration
+      returns:
+      - name: output
+        desc: (Array) Values or detailed records
+    exec: |
+      var items=isDef(args.channel) ? $ch(args.channel).getAll() : args.items
+      _$(items,"items").isArray().$_()
+      _$(args.job,"job").isString().$_()
+      var rows=require("ojob-parallel.js").run(items,args,function(item,index) {
+        var result=oJobRunJob(args.job,{item:clone(item),index:index},genUUID(),true)
+        if (!isMap(result) || !Object.prototype.hasOwnProperty.call(result,"output")) throw "Worker missing output"
+        return result.output
+      })
+      args.output=args.detailed ? rows : rows.map(r=>r.value)

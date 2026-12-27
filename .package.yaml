@@ -91,9 +91,10 @@ files:
 - oJobMetrics.yaml
 - ojob-observe.js
 - ojob-sql.js
+- ojob-parallel.js
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: ba105b52ef19d43c36db057c5e90c01e58337299
+  README.md: 7023d42721be96d0978bb0a78dde97a37544aa12
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
@@ -111,7 +112,7 @@ filesHash:
   examples/oauth/oauth2-proxy/oauth2-proxy.cfg: f107c81709285ff783697bb5c388cd93bba41b67
   examples/search/embed.html: d0a49f4fe23fe853511f735440e1fdf7b044648e
   examples/search/search.yaml: a9fc9a97be80cb83a3bda052feb1b5665959e1eb
-  oJobBasics.yaml: e2c8edeb524fc5c0b422846f7c5473946e5d3d87
+  oJobBasics.yaml: be4c3817a52e7095f704200dc704b49d0de3a4d2
   oJobBrowse.yaml: 9f9c511ef6e09f7d343c21b0e4d6ade493a9c6ea
   oJobCh.yaml: c661233f0a20b433dae6c19a3388b12fcfd84cf1
   oJobDebug.yaml: bfb5debec954e3b524ae4ce103d6ea8e780448e9
@@ -124,14 +125,14 @@ filesHash:
   oJobIO.yaml: 40e509c1ba17a6dd3d888792309da699ee277844
   oJobMCP.yaml: 29ffca9d88f7b224c7c85dc8a6f13a76afa9f9c3
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
-  oJobNet.yaml: d1feffc2d1876b6b1fca2bac358a152bafdfb7d9
+  oJobNet.yaml: 512e1ae38802a2eec382dbe592847fa7df427ba5
   oJobOAuth.yaml: 285f5f760ba1b9746163e455d3a8292c0b601e2b
   oJobOPack.yaml: 1c7938fed215545a9721c2251dd43e659858fca7
   oJobQueue.yaml: c2f58e252d23ca54ce082dc3ec1a874798b6b95f
   oJobRAID.yaml: 45abfb107032e10413555ac9dd20f52b182a5430
   oJobRest.yaml: 4c256ac6428494c8238ff76f7c2279419e6c4056
   oJobSQL.yaml: 6048eb0c0b2990201ba776cdc45bcce9c033df16
-  oJobSSH.yaml: e7d34ea481fca88042fd5edcee8cc993e7435c4c
+  oJobSSH.yaml: aa8112fef056729631a2a8cf79ecb6d923e93d3f
   oJobSVN.yaml: 10920575ac4c337fe99448b8a04a0689c2bde77f
   oJobSearch.yaml: 2212fb9cf6be49dbb42b86c0f114f7eafaf83023
   oJobTest.yaml: 23282b993e1c6619c9a193c7915259285276250e
@@ -141,3 +142,4 @@ filesHash:
   oJobMetrics.yaml: 13f736ce98b4b7e8cc1f8369e2bcf90550a56c1d
   ojob-observe.js: d26fdd04028e621e14f82e6aaf03cffdc74c4f9e
   ojob-sql.js: 35b8a52ea63eda876c20f2db4262e438601ecb11
+  ojob-parallel.js: 7bcac150216803dde5ce1286a524e855221e0107

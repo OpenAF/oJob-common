@@ -32,7 +32,8 @@ function measure(label,n,fn) {
 }
 print(getVersion()+" "+java.lang.System.getProperty("java.version")+" "+java.lang.Runtime.getRuntime().maxMemory())
 if(mode=="inventory") io.writeFileJSON(getEnv("DEST"),inventory())
-if(mode=="base" || mode=="final"){
+if(mode=="base" || mode=="final" || mode=="workers"){
+  if(mode!="workers"){
   measure("inventory",modules.length,()=>{print(inventory().length);return modules.length})
   var net=body("Net","NET Port test","ow"), mock={loadFormat:function(){},format:{testPort:()=>true}}
   function ports(enabled){
@@ -43,6 +44,7 @@ if(mode=="base" || mode=="final"){
   }
   measure("disabled",100000,()=>ports(false))
   if(mode=="final") measure("enabled",100000,()=>ports(true))
+  }
   var shell=body("Basics","oJob sh","sh")
   ;[100,1000].forEach(n=>{
     var cmds=Array(n).fill("true")
@@ -53,7 +55,16 @@ if(mode=="base" || mode=="final"){
       return a.stdout.length
     }
     measure("serial",n,()=>run())
-    if(mode=="final") measure("parallel",n,()=>run(8))
+    if(mode!="base") {
+      measure("parallel",n,()=>run(8))
+      measure("mixed",n,()=>{
+        var a={cmd:cmds,quiet:true,maxConcurrency:8,detailed:true,continueOnError:true}
+        var index=new java.util.concurrent.atomic.AtomicInteger()
+        shell(a,function(){sleep(2);return {stdout:"x",stderr:"",exitcode:index.getAndIncrement()%10==0?1:0}})
+        if (a.results.length!=n || a.results.filter(r=>r.status=="failed").length!=n/10) throw "Invalid failure count"
+        return a.stdout.length
+      })
+    }
   })
 }
 if(mode=="sql" || mode=="stream"){

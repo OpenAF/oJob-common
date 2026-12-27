@@ -2012,3 +2012,22 @@ the last chunk. Use one writer per channel. Consumers must finish before
 returning and avoid accumulating chunks. Output is `{rows,chunks}`. Driver
 buffering is database-specific. The row representation follows
 `ow.obj.fromDBRS2Obj`. Consumer side effects cannot be rolled back by JDBC.
+
+## Bounded work
+
+Include oJobBasics.yaml and run `oJob Parallel` with `items` or a snapshot of
+an existing `channel`, a `job` receiving `item` and `index` and returning
+`output`, and `maxConcurrency` (default 1). The same limit works on oJob sh
+command arrays, SSH Exec and transfers over chHosts, and NET Port test with
+`targets: [{host: localhost, port: 8080}]`. Use distinct destinations for
+concurrent downloads. SSH `parallel: true` still opts into parallel work.
+
+Results use input order unless `ordered: false`. Set `detailed: true` to
+populate `results` with index, status, durationMs and available output or
+error details. Treat details like command output, which can contain secrets.
+On failure workers stop claiming new items unless `continueOnError: true`.
+`timeoutMs` is a group deadline. Pending work is marked cancelled. Running
+operations are awaited through cleanup and late completions are marked
+timeout. The deadline bounds dispatch, not wall time for a blocking SSH
+call. Shell commands also receive the remaining timeout. Avoid jobs that
+modify shared globals without synchronization.

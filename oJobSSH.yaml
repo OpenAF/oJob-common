@@ -75,10 +75,12 @@ jobs:
         if (isDef(args.chHosts)) {
            args.stdout = "";
            args.stderr = "";
-           var tfunc = function(r) {
+           if (isUnDef(args.exitcode)) args.exitcode = 0
+           var tfunc = function(host,index,row) {
+              var r=clone(host)
+              row.stdout=row.stderr=""
               var cmdf;
               if (args.prefix && !args.quiet) {
-                iio = false;
                 ow.loadFormat();
                 if (args.prefixLog)
                   cmdf = ow.format.streamSHLog((f) => { return (isDef(r.name) ? r.name : r.host + ":" + r.port) + " | " + f; });
@@ -87,7 +89,6 @@ jobs:
               }
               if (isUnDef(r.port)) r.port = 22;
               if (isUnDef(r.stdin)) r.stdin = "";
-              if (isUnDef(args.exitcode)) args.exitcode = 0;
 
               var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
               try {
@@ -99,8 +100,8 @@ jobs:
                         res = s.exec(templify(args.cmd[i], args), args.stdin, iio, void 0, true, cmdf);
                      else
                         res = s.execSudo(templify(args.cmd[i], args), args.sudo, args.stdin, iio, void 0, true, cmdf);
-                     args.stdout += res.stdout;
-                     args.stderr += res.stderr;
+                     row.exitcode=res.exitcode; row.stdout += res.stdout;
+                     row.stderr += res.stderr;
                      if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd[i] + "'): " + res.exitcode;
                    }
                 } else {
@@ -109,18 +110,22 @@ jobs:
                       res = s.exec(templify(args.cmd, args), args.stdin, iio, void 0, true, cmdf);
                    else
                       res = s.execSudo(templify(args.cmd, args), args.sudo, args.stdin, iio, void 0, true, cmdf);
-                   args.stdout += res.stdout;
-                   args.stderr += res.stderr;
+                   row.exitcode=res.exitcode; row.stdout += res.stdout;
+                   row.stderr += res.stderr;
                    if (String(res.exitcode) != String(args.exitcode)) throw "Exit code (for command '" + args.cmd + "'): " + res.exitcode;
                 }
               } finally {
                 s.close();
               }
            }
-           if (args.parallel)
-            $from($ch(args.chHosts).getAll()).pselect(tfunc);
-           else
-            $from($ch(args.chHosts).getAll()).select(tfunc);
+           var hosts=$ch(args.chHosts).getAll()
+           if (args.parallel || isDef(args.maxConcurrency) || args.detailed || args.timeoutMs || args.continueOnError)
+             require("ojob-parallel.js").commands(hosts,args,tfunc)
+           else hosts.forEach(function(r,i) {
+             var row={}
+             try { tfunc(r,i,row) }
+             finally { args.stdout+=row.stdout || ""; args.stderr+=row.stderr || "" }
+           })
         } else {
           var cmdf;
           if (args.prefix && !args.quiet) {
@@ -191,7 +196,8 @@ jobs:
         if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
 
         if (isDef(args.chHosts)) {
-           $from($ch(args.chHosts).getAll()).select(function(r) {
+           var transfer=function(host) {
+              var r=clone(host)
               if (isUnDef(r.port)) r.port = 22;
 
               var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
@@ -201,7 +207,11 @@ jobs:
               } finally {
                 s.close();
               }
-           })
+           }
+           var hosts=$ch(args.chHosts).getAll()
+           if (args.parallel || isDef(args.maxConcurrency) || args.detailed || args.timeoutMs || args.continueOnError)
+             require("ojob-parallel.js").run(hosts,args,transfer)
+           else hosts.forEach(transfer)
         } else {
           if (isUnDef(args.port)) args.port = 22;
 
@@ -238,7 +248,8 @@ jobs:
         if (isUnDef(args.host) && isUnDef(args.chHosts) && $ch().list().indexOf("hosts") >= 0) args.chHosts = "hosts";
 
         if (isDef(args.chHosts)) {
-           $from($ch(args.chHosts).getAll()).select(function(r) {
+           var transfer=function(host) {
+              var r=clone(host)
               if (isUnDef(r.port)) r.port = 22;
 
               var s = new SSH(r.host, r.port, r.login, r.pass, r.key, true);
@@ -248,7 +259,11 @@ jobs:
               } finally {
                 s.close();
               }
-           })
+           }
+           var hosts=$ch(args.chHosts).getAll()
+           if (args.parallel || isDef(args.maxConcurrency) || args.detailed || args.timeoutMs || args.continueOnError)
+             require("ojob-parallel.js").run(hosts,args,transfer)
+           else hosts.forEach(transfer)
         } else {
           if (isUnDef(args.port)) args.port = 22;
 

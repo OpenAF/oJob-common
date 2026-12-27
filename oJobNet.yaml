@@ -14,6 +14,20 @@ jobs:
         var finishMetric = args.observe ? require("ojob-observe.js").start(args.observe, "net") : null
         try {
           ow.loadFormat();
+          if (isArray(args.targets)) {
+            args.__netPortTest=args.__netPortTest || {}
+            require("ojob-parallel.js").run(args.targets,args,function(t) {
+              _$(t.host).isString().$_()
+              _$(t.port).isNumber().$_()
+              return ow.format.testPort(t.host,t.port,isDef(t.timeout) ? t.timeout : args.timeout)
+            },function(r) {
+              if (r.status!="success") return
+              var t=args.targets[r.index]
+              if (!Object.prototype.hasOwnProperty.call(args.__netPortTest,t.host))
+                Object.defineProperty(args.__netPortTest,t.host,{value:{},enumerable:true})
+              args.__netPortTest[t.host][t.port]=r.value
+            })
+          } else {
           _$(args.host).isString().$_("A host or ip address is needed to test connectivity to a port");
           _$(args.port).isNumber().$_("A port is needed to test connectivity to a port");
           _$(args.timeout).isNumber().default();
@@ -22,8 +36,9 @@ jobs:
           args.__netPortTest[args.host] = _$(args.__netPortTest[args.host]).isMap().default({});
 
           args.__netPortTest[args.host][args.port] = ow.format.testPort(args.host, args.port, args.timeout);
+          }
         } catch (error) {
           if (finishMetric) finishMetric(false)
           throw error
         }
-        if (finishMetric) finishMetric(true, 1)
+        if (finishMetric) finishMetric(true, isArray(args.targets) ? args.targets.length : 1)

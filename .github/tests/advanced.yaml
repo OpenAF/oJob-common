@@ -1,5 +1,6 @@
 include:
 - oJobSQL.yaml
+- oJobBasics.yaml
 todo:
 - name: SQL
   args:
@@ -11,7 +12,21 @@ todo:
     chunkSize: 3
     consumeJob: Accept
 - Check chunks
+- name: oJob Parallel
+  args:
+    items: [2,3,4]
+    job: Double
+    maxConcurrency: 2
+- Check workers
 jobs:
+- name: Double
+  exec: |
+    args.output=args.item*2
+    global.workItems.add(String(args.output))
+- name: Check workers
+  exec: |
+    if (global.workItems.size()!=3) throw "Missing workers"
+    print("PASS advanced")
 - name: Accept
   exec: |
     global.received = (global.received || 0) + args.rows.length
@@ -19,4 +34,4 @@ jobs:
 - name: Check chunks
   exec: |
     if (global.received !== 7) throw "Missing rows"
-    print("PASS advanced")
+    global.workItems=new java.util.concurrent.ConcurrentLinkedQueue()
