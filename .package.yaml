@@ -37,7 +37,7 @@ name: oJob-common
 main: ''
 mainJob: ''
 license: Apache 2.0
-version: '20261207'
+version: '20261227'
 dependencies:
   openaf: '>=20251115'
 files:
@@ -45,10 +45,12 @@ files:
 - LICENSE
 - README.md
 - docs/httpd-oauth.md
+- docs/improvements-benchmarks.md
 - docs/mcp-oauth-benchmark.md
 - docs/mcp-oauth.md
 - docs/mcp-oauth2-proxy.md
 - docs/search.md
+- examples/common.yaml
 - examples/oauth/Dockerfile
 - examples/oauth/compose.yaml
 - examples/oauth/keycloak/compose.yaml
@@ -63,6 +65,7 @@ files:
 - examples/search/search.yaml
 - oJobBasics.yaml
 - oJobBrowse.yaml
+- oJobCatalogue.yaml
 - oJobCh.yaml
 - oJobDebug.yaml
 - oJobDirector.yaml
@@ -74,6 +77,7 @@ files:
 - oJobIO.yaml
 - oJobMCP.yaml
 - oJobManager.yaml
+- oJobMetrics.yaml
 - oJobNet.yaml
 - oJobOAuth.yaml
 - oJobOPack.yaml
@@ -88,23 +92,21 @@ files:
 - oJobWatchDog.yaml
 - oJobXLS.yaml
 - oJobs.yaml
-- oJobMetrics.yaml
+- ojob-catalogue.js
 - ojob-observe.js
-- ojob-sql.js
 - ojob-parallel.js
 - ojob-queue.js
-- oJobCatalogue.yaml
-- ojob-catalogue.js
-- examples/common.yaml
-- docs/improvements-benchmarks.md
+- ojob-sql.js
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
   README.md: f8014fc7b8b4cb4feb43d9cedc07664398afbb21
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
+  docs/improvements-benchmarks.md: 8d7a104e49631983fe3a9b7ee0d41183fc8d34fb
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
   docs/mcp-oauth2-proxy.md: 1db6a75f417a35f5272b142eb95f82be1f5d8247
   docs/search.md: e96fca1226e42752c1eca3c82b0bbafe0d58d4ec
+  examples/common.yaml: dbea3a2c87bcdb9af325cab02d84f5ba08065985
   examples/oauth/Dockerfile: c45aab28f0345532e3c013a8ca9bd934b29f13b9
   examples/oauth/compose.yaml: 9ae1bd6a1fd54f5d2e408e009558d5f46d386557
   examples/oauth/keycloak/compose.yaml: 1485e9e29c0029639851dc7aad8da322e61e983e
@@ -119,6 +121,7 @@ filesHash:
   examples/search/search.yaml: a9fc9a97be80cb83a3bda052feb1b5665959e1eb
   oJobBasics.yaml: f0725513a9ef2ecf95d3704194a34bfa128f1a0f
   oJobBrowse.yaml: 9f9c511ef6e09f7d343c21b0e4d6ade493a9c6ea
+  oJobCatalogue.yaml: 02d5414fb1b84fbfb607c2564aea4842a03407af
   oJobCh.yaml: c661233f0a20b433dae6c19a3388b12fcfd84cf1
   oJobDebug.yaml: bfb5debec954e3b524ae4ce103d6ea8e780448e9
   oJobDirector.yaml: ec87282023bd8ed30170d330e17ddf6fbb1e3618
@@ -130,6 +133,7 @@ filesHash:
   oJobIO.yaml: 40e509c1ba17a6dd3d888792309da699ee277844
   oJobMCP.yaml: 29ffca9d88f7b224c7c85dc8a6f13a76afa9f9c3
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
+  oJobMetrics.yaml: 13f736ce98b4b7e8cc1f8369e2bcf90550a56c1d
   oJobNet.yaml: 512e1ae38802a2eec382dbe592847fa7df427ba5
   oJobOAuth.yaml: 285f5f760ba1b9746163e455d3a8292c0b601e2b
   oJobOPack.yaml: 1c7938fed215545a9721c2251dd43e659858fca7
@@ -144,12 +148,8 @@ filesHash:
   oJobWatchDog.yaml: 86bccd57f19defd2f77eef3cb6a9f587f3c07f9b
   oJobXLS.yaml: 00def6b195d7487989d7aa2c774b584a0e0b01a0
   oJobs.yaml: 83d8406c43b4a5325686467ed80911a9c1e26d49
-  oJobMetrics.yaml: 13f736ce98b4b7e8cc1f8369e2bcf90550a56c1d
+  ojob-catalogue.js: ec070c0c15c1b7300d49301bea8982628a04dd76
   ojob-observe.js: d26fdd04028e621e14f82e6aaf03cffdc74c4f9e
-  ojob-sql.js: 35b8a52ea63eda876c20f2db4262e438601ecb11
   ojob-parallel.js: 7bcac150216803dde5ce1286a524e855221e0107
   ojob-queue.js: b9f82e7d2bec19ea707ab05ab7becd1278ceb089
-  oJobCatalogue.yaml: 02d5414fb1b84fbfb607c2564aea4842a03407af
-  ojob-catalogue.js: ec070c0c15c1b7300d49301bea8982628a04dd76
-  examples/common.yaml: dbea3a2c87bcdb9af325cab02d84f5ba08065985
-  docs/improvements-benchmarks.md: 8d7a104e49631983fe3a9b7ee0d41183fc8d34fb
+  ojob-sql.js: 35b8a52ea63eda876c20f2db4262e438601ecb11
