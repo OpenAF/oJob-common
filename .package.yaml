@@ -45,10 +45,12 @@ files:
 - LICENSE
 - README.md
 - docs/httpd-oauth.md
+- docs/improvements-benchmarks.md
 - docs/mcp-oauth-benchmark.md
 - docs/mcp-oauth.md
 - docs/mcp-oauth2-proxy.md
 - docs/search.md
+- examples/common.yaml
 - examples/oauth/Dockerfile
 - examples/oauth/compose.yaml
 - examples/oauth/keycloak/compose.yaml
@@ -63,6 +65,7 @@ files:
 - examples/search/search.yaml
 - oJobBasics.yaml
 - oJobBrowse.yaml
+- oJobCatalogue.yaml
 - oJobCh.yaml
 - oJobDebug.yaml
 - oJobDirector.yaml
@@ -74,6 +77,7 @@ files:
 - oJobIO.yaml
 - oJobMCP.yaml
 - oJobManager.yaml
+- oJobMetrics.yaml
 - oJobNet.yaml
 - oJobOAuth.yaml
 - oJobOPack.yaml
@@ -88,14 +92,21 @@ files:
 - oJobWatchDog.yaml
 - oJobXLS.yaml
 - oJobs.yaml
+- ojob-catalogue.js
+- ojob-observe.js
+- ojob-parallel.js
+- ojob-queue.js
+- ojob-sql.js
 filesHash:
   LICENSE: 92170cdc034b2ff819323ff670d3b7266c8bffcd
-  README.md: 3ca58c9870cfa2c4e398a1316c075f35fd6a7250
+  README.md: f8014fc7b8b4cb4feb43d9cedc07664398afbb21
   docs/httpd-oauth.md: 25da7851133f477e96dcc3b2b3af9a80ed5f28cf
+  docs/improvements-benchmarks.md: 8d7a104e49631983fe3a9b7ee0d41183fc8d34fb
   docs/mcp-oauth-benchmark.md: c30320e2b2f3f455bbe257f76fd0e4984b7d0439
   docs/mcp-oauth.md: 4f3d465c5c48dddc62e7266d4b34d5cc1839da50
   docs/mcp-oauth2-proxy.md: 1db6a75f417a35f5272b142eb95f82be1f5d8247
-  docs/search.md: 868947498ba9f647ec670bd08ede5b42fddd5953
+  docs/search.md: e96fca1226e42752c1eca3c82b0bbafe0d58d4ec
+  examples/common.yaml: dbea3a2c87bcdb9af325cab02d84f5ba08065985
   examples/oauth/Dockerfile: c45aab28f0345532e3c013a8ca9bd934b29f13b9
   examples/oauth/compose.yaml: 9ae1bd6a1fd54f5d2e408e009558d5f46d386557
   examples/oauth/keycloak/compose.yaml: 1485e9e29c0029639851dc7aad8da322e61e983e
@@ -107,31 +118,38 @@ filesHash:
   examples/oauth/oauth2-proxy/nginx.conf: f4253da54f8e84345610124bdd02634fc4d6ac7b
   examples/oauth/oauth2-proxy/oauth2-proxy.cfg: f107c81709285ff783697bb5c388cd93bba41b67
   examples/search/embed.html: d0a49f4fe23fe853511f735440e1fdf7b044648e
-  examples/search/search.yaml: 76cf696ba42666e8a1587fc15b04731bfaafcabe
-  oJobBasics.yaml: cbabe5043fcddbac9bf78770331cecb2c6ea7e55
-  oJobBrowse.yaml: c7f6b1ab3c1ac12acf78b040d16fe1ea9731fd63
-  oJobCh.yaml: 405c0dd5d8fe4fa8ceb06e691af1e9f23791687e
+  examples/search/search.yaml: a9fc9a97be80cb83a3bda052feb1b5665959e1eb
+  oJobBasics.yaml: f0725513a9ef2ecf95d3704194a34bfa128f1a0f
+  oJobBrowse.yaml: 9f9c511ef6e09f7d343c21b0e4d6ade493a9c6ea
+  oJobCatalogue.yaml: 02d5414fb1b84fbfb607c2564aea4842a03407af
+  oJobCh.yaml: c661233f0a20b433dae6c19a3388b12fcfd84cf1
   oJobDebug.yaml: bfb5debec954e3b524ae4ce103d6ea8e780448e9
   oJobDirector.yaml: ec87282023bd8ed30170d330e17ddf6fbb1e3618
   oJobES.yaml: 4a6625c463022d8021563d3714a31645de67816f
   oJobEmail.yaml: a9e54b0d2c493091283677b8f2491b471c1683c9
   oJobGIT.yaml: f1a2b6a2544935989c01edc4fadeed8693e515eb
   oJobHBS.yaml: ab15b0efd31f95ee770c77dace146035e0781661
-  oJobHTTPd.yaml: 3f86706817e4810f42ca59735c7c2bdbf3a71295
-  oJobIO.yaml: 18891af0aad39057a19e4f41b15c44ac537c5958
-  oJobMCP.yaml: 85ec9229ac66b7d8628691c55dd9ca92aa416cd4
+  oJobHTTPd.yaml: e461a59c3f7acd27de47f93fd39d93734366304f
+  oJobIO.yaml: 40e509c1ba17a6dd3d888792309da699ee277844
+  oJobMCP.yaml: 29ffca9d88f7b224c7c85dc8a6f13a76afa9f9c3
   oJobManager.yaml: 5ad9ecf276bbee8b6503d0e3b40b007f2724507d
-  oJobNet.yaml: 4413085d38724249587f6a790d7e1952a4d9c138
+  oJobMetrics.yaml: 13f736ce98b4b7e8cc1f8369e2bcf90550a56c1d
+  oJobNet.yaml: 512e1ae38802a2eec382dbe592847fa7df427ba5
   oJobOAuth.yaml: 285f5f760ba1b9746163e455d3a8292c0b601e2b
   oJobOPack.yaml: 1c7938fed215545a9721c2251dd43e659858fca7
-  oJobQueue.yaml: 7f08700877c8b5018fab572e1871f25725eb8f61
+  oJobQueue.yaml: b3513b7d36cc83cde8fde3bc8472456cf2b95f2b
   oJobRAID.yaml: 45abfb107032e10413555ac9dd20f52b182a5430
   oJobRest.yaml: 4c256ac6428494c8238ff76f7c2279419e6c4056
-  oJobSQL.yaml: 923f9e6610d505a6c2b694049b88b4e6e37abf04
-  oJobSSH.yaml: c2c166607a3508548d615e1f2d60f458c020dcba
+  oJobSQL.yaml: 006e6d265bc30e6452d8d2a4c179b809c504ebf8
+  oJobSSH.yaml: aa8112fef056729631a2a8cf79ecb6d923e93d3f
   oJobSVN.yaml: 10920575ac4c337fe99448b8a04a0689c2bde77f
-  oJobSearch.yaml: 57a5ed31146abb49227dccb82cf6a1cb494ea214
-  oJobTest.yaml: 23282b993e1c6619c9a193c7915259285276250e
+  oJobSearch.yaml: 2212fb9cf6be49dbb42b86c0f114f7eafaf83023
+  oJobTest.yaml: aa9bf1f3946164609880fc2fb7a8fa55f43e6896
   oJobWatchDog.yaml: 86bccd57f19defd2f77eef3cb6a9f587f3c07f9b
   oJobXLS.yaml: 00def6b195d7487989d7aa2c774b584a0e0b01a0
   oJobs.yaml: 83d8406c43b4a5325686467ed80911a9c1e26d49
+  ojob-catalogue.js: ec070c0c15c1b7300d49301bea8982628a04dd76
+  ojob-observe.js: d26fdd04028e621e14f82e6aaf03cffdc74c4f9e
+  ojob-parallel.js: 7bcac150216803dde5ce1286a524e855221e0107
+  ojob-queue.js: b9f82e7d2bec19ea707ab05ab7becd1278ceb089
+  ojob-sql.js: 35b8a52ea63eda876c20f2db4262e438601ecb11
